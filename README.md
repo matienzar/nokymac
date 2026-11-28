@@ -26,8 +26,11 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas:
   * Algoritmo **Perceus** operativo sobre Nokyma IR.
   * Análisis de *Live Variables* (Backward Analysis).
   * Inserción automática de `Drop` (variables muertas) y transformación a `Move` (último uso/reúso in-place).
-* **Fase 4: Type Checker & Contratos (Pendiente 🚧)**
-* **Fase 5: Backend de Ejecución (Cranelift/Intérprete) (Pendiente 🚧)**
+* **Fase 4: Type Checker & Concurrencia (Completada ✅)**
+  * Validación de firmas de funciones y propagación de tipos.
+  * Preservación del calificador lineal (`unique`, `borrow`) en la tabla de símbolos.
+  * **Guardián Share-Nothing**: Análisis recursivo de capturas (`Capture Analysis`) que impide en tiempo de compilación pasar préstamos de memoria a fibras concurrentes (`spawn`).
+* **Fase 5: Backend de Ejecución (Nokyma VM) (Pendiente 🚧)**
 
 ## Estructura del Proyecto
 

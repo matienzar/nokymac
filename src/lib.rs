@@ -4,3 +4,4 @@ pub mod lexer;
 pub mod lower;
 pub mod parser;
 pub mod perceus;
+pub mod typecheck;
