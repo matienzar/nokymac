@@ -85,5 +85,14 @@ pub enum IrExpr {
         op: UnaryOp,
         operand: Box<IrExpr>,
     },
+    If {
+        condition: Box<IrExpr>,
+        then_branch: Vec<IrStmt>,
+        else_branch: Option<Vec<IrStmt>>,
+    },
+    StructInit {
+        name: String,
+        fields: Vec<(String, IrExpr)>,
+    },
     // Los bloques y pipelines desaparecen o se aplanan
 }

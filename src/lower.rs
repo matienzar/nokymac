@@ -143,11 +143,21 @@ impl LoweringContext {
                 op: op.clone(),
                 operand: Box::new(self.lower_expr(operand)),
             },
-            Expr::If { .. } => {
-                todo!("Implementar Lowering de If a IR")
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => IrExpr::If {
+                condition: Box::new(self.lower_expr(condition)),
+                then_branch: self.lower_block(then_branch),
+                else_branch: else_branch.as_ref().map(|b| self.lower_block(b)),
             },
-            Expr::StructInit { .. } => {
-                todo!("Implementar Lowering de StructInit a IR")
+            Expr::StructInit { name, fields } => IrExpr::StructInit {
+                name: name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.lower_expr(v)))
+                    .collect(),
             },
             _ => IrExpr::Literal(Literal::Bool(false)), // Fallback temporal para match/block
             
