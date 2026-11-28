@@ -18,6 +18,14 @@ pub enum TopLevelDecl {
     Type(TypeDecl),
     Fn(FnDecl),
     Task(TaskDecl),
+    Struct(StructDecl), // NUEVO: Capacidad para declarar structs en el nivel superior
+}
+
+// NUEVO: Declaración de un Struct (ej. struct PetEvent { id: String })
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StructDecl {
+    pub name: String,
+    pub fields: Vec<FieldDecl>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +146,20 @@ pub enum Expr {
         operand: Box<Expr>,
     },
     Block(Block),
+    
+    // --- NUEVAS CAPACIDADES ---
+    // 1. Condicional lógico
+    If {
+        condition: Box<Expr>,
+        then_branch: Block,
+        else_branch: Option<Block>,
+    },
+    
+    // 2. Creación / Inicialización de Structs (ej. PetEvent { id: "1" })
+    StructInit {
+        name: String,
+        fields: Vec<(String, Expr)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

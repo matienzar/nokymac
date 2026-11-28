@@ -4,6 +4,7 @@ use logos::{Logos, Span};
 #[logos(skip r"[ \t\n\f]+")]
 #[logos(skip r"//[^\n]*")]
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
+
 pub enum Token {
     // Palabras clave
     #[token("type")] KwType,
@@ -13,6 +14,8 @@ pub enum Token {
     #[token("fn")] KwFn,
     #[token("task")] KwTask,
     #[token("let")] KwLet,
+    #[token("if")] KwIf,
+    #[token("else")] KwElse,
     #[token("sync")] KwSync,
     #[token("spawn")] KwSpawn,
     #[token("return")] KwReturn,

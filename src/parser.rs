@@ -40,11 +40,38 @@ impl Parser {
                 node: TopLevelDecl::Task(self.parse_task_decl()?),
                 span: start..self.previous_span().end,
             }),
+            Some(Token::KwStruct) => Ok(Spanned {
+                node: TopLevelDecl::Struct(self.parse_struct_decl()?),
+                span: start..self.previous_span().end,
+            }),
             _ => Err(ParseError {
-                message: "Se esperaba 'type', 'fn' o 'task'".into(),
+                message: "Se esperaba 'type', 'fn', 'task' o 'struct'".into(),
                 span: self.current_span(),
             }),
         }
+    }
+
+    fn parse_struct_decl(&mut self) -> Result<StructDecl, ParseError> {
+        self.expect(Token::KwStruct)?;
+        let name = self.expect_identifier()?;
+        self.expect(Token::LBrace)?;
+
+        let mut fields = Vec::new();
+        while !self.check(Token::RBrace) && !self.is_at_end() {
+            let field_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let type_expr = self.parse_type_expr()?;
+            fields.push(FieldDecl {
+                name: field_name,
+                type_expr,
+            });
+            if !self.match_token(Token::Comma) {
+                break;
+            }
+        }
+
+        self.expect(Token::RBrace)?;
+        Ok(StructDecl { name, fields })
     }
 
     fn parse_type_decl(&mut self) -> Result<TypeDecl, ParseError> {
@@ -282,6 +309,21 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+        if self.match_token(Token::KwIf) {
+            let condition = Box::new(self.parse_expr()?);
+            let then_branch = self.parse_block()?;
+            let else_branch = if self.match_token(Token::KwElse) {
+                Some(self.parse_block()?)
+            } else {
+                None
+            };
+            return Ok(Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            });
+        }
+
         if self.match_token(Token::KwMatch) {
             let target = Box::new(self.parse_expr()?);
             self.expect(Token::LBrace)?;
@@ -320,6 +362,22 @@ impl Parser {
 
         if let Some(Token::Ident(name)) = self.peek_token() {
             self.advance();
+
+            if self.match_token(Token::LBrace) {
+                let mut fields = Vec::new();
+                while !self.check(Token::RBrace) && !self.is_at_end() {
+                    let field_name = self.expect_identifier()?;
+                    self.expect(Token::Colon)?;
+                    let field_val = self.parse_expr()?;
+                    fields.push((field_name, field_val));
+                    if !self.match_token(Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Token::RBrace)?;
+                return Ok(Expr::StructInit { name, fields });
+            }
+
             let mut expr = Expr::Variable(name);
             loop {
                 if self.match_token(Token::LParen) {

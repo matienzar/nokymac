@@ -11,8 +11,9 @@ pub struct TypeError {
 }
 
 pub struct TypeChecker {
-    // Tabla de símbolos global (Funciones)
+    // Tabla de símbolos global (Funciones y Structs)
     functions: HashMap<String, FnSignature>,
+    structs: HashMap<String, Vec<FieldDecl>>,
 }
 
 #[derive(Clone)]
@@ -25,19 +26,28 @@ impl TypeChecker {
     pub fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            structs: HashMap::new(),
         }
     }
 
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
-        // Pasada 1: Registrar todas las firmas de funciones
+        // Pasada 1: Registrar todas las firmas de funciones y definiciones de structs
         for decl in &prog.declarations {
-            if let TopLevelDecl::Fn(f) = &decl.node {
-                let params = f.params.iter().map(|p| p.type_expr.clone()).collect();
-                let return_type = f.return_type.clone().unwrap_or(TypeExpr::Simple { 
-                    qualifier: None, name: "Unit".into(), generics: vec![] 
-                });
-                
-                self.functions.insert(f.name.clone(), FnSignature { params, return_type });
+            match &decl.node {
+                TopLevelDecl::Fn(f) => {
+                    let params = f.params.iter().map(|p| p.type_expr.clone()).collect();
+                    let return_type = f.return_type.clone().unwrap_or(TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unit".into(),
+                        generics: vec![],
+                    });
+
+                    self.functions.insert(f.name.clone(), FnSignature { params, return_type });
+                }
+                TopLevelDecl::Struct(s) => {
+                    self.structs.insert(s.name.clone(), s.fields.clone());
+                }
+                _ => {}
             }
         }
 
@@ -52,25 +62,24 @@ impl TypeChecker {
     }
 
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
-        // Entorno local para las variables de esta función
         let mut local_env: HashMap<String, TypeExpr> = HashMap::new();
 
-        // Registrar parámetros en el entorno local MANTENIENDO el qualifier
         for param in &f.params {
             let mut ty = param.type_expr.clone();
-            
-            // Si el parámetro tiene un calificador (borrow/unique), lo inyectamos en el tipo
+
             if let Some(qual) = &param.qualifier {
                 if let TypeExpr::Simple { ref mut qualifier, .. } = ty {
                     *qualifier = Some(qual.clone());
                 }
             }
-            
+
             local_env.insert(param.name.clone(), ty);
         }
 
-        let expected_ret = f.return_type.clone().unwrap_or(TypeExpr::Simple { 
-            qualifier: None, name: "Unit".into(), generics: vec![] 
+        let expected_ret = f.return_type.clone().unwrap_or(TypeExpr::Simple {
+            qualifier: None,
+            name: "Unit".into(),
+            generics: vec![],
         });
 
         // Simular las funciones externas que usamos en el pipeline del test
@@ -84,11 +93,17 @@ impl TypeChecker {
     }
 
     fn check_block(
-        &self, 
-        block: &Block, 
+        &self,
+        block: &Block,
         env: &mut HashMap<String, TypeExpr>,
-        expected_ret: &TypeExpr
-    ) -> Result<(), TypeError> {
+        expected_ret: &TypeExpr,
+    ) -> Result<TypeExpr, TypeError> {
+        let mut last_type = TypeExpr::Simple {
+            qualifier: None,
+            name: "Unit".into(),
+            generics: vec![],
+        };
+
         for stmt in &block.statements {
             match &stmt.node {
                 Statement::Let { name, value, type_expr } => {
@@ -97,6 +112,11 @@ impl TypeChecker {
                         self.expect_type(declared_type, &inferred_type, &stmt.span)?;
                     }
                     env.insert(name.clone(), inferred_type);
+                    last_type = TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unit".into(),
+                        generics: vec![],
+                    };
                 }
                 Statement::Return(opt_expr) => {
                     let actual_ret = match opt_expr {
@@ -104,23 +124,29 @@ impl TypeChecker {
                         None => TypeExpr::Simple { qualifier: None, name: "Unit".into(), generics: vec![] },
                     };
                     self.expect_type(expected_ret, &actual_ret, &stmt.span)?;
+                    last_type = actual_ret;
                 }
                 Statement::Spawn(expr) => {
-                    // REGLA DE CONCURRENCIA SHARE-NOTHING (Corregida):
-                    // El hilo no puede CAPTURAR variables del entorno que sean un préstamo (borrow).
                     self.verify_spawn_captures(expr, env, &stmt.span)?;
+                    last_type = TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unit".into(),
+                        generics: vec![],
+                    };
                 }
                 Statement::Sync(inner_block) => {
                     let mut sync_env = env.clone();
-                    self.check_block(inner_block, &mut sync_env, expected_ret)?;
+                    last_type = self.check_block(inner_block, &mut sync_env, expected_ret)?;
                 }
-                _ => {} 
+                Statement::Expr(expr) => {
+                    last_type = self.infer_expr(expr, env, &stmt.span)?;
+                }
+                _ => {}
             }
         }
-        Ok(())
+        Ok(last_type)
     }
 
-    // Nuevo: Rastreador recursivo de capturas de variables
     fn verify_spawn_captures(&self, expr: &Expr, env: &HashMap<String, TypeExpr>, span: &Span) -> Result<(), TypeError> {
         match expr {
             Expr::Variable(name) => {
@@ -147,7 +173,27 @@ impl TypeChecker {
                 self.verify_spawn_captures(right, env, span)?;
             }
             Expr::Unary { operand, .. } => self.verify_spawn_captures(operand, env, span)?,
-            _ => {} // Literales no capturan memoria
+            Expr::If { condition, then_branch, else_branch } => {
+                self.verify_spawn_captures(condition, env, span)?;
+                for stmt in &then_branch.statements {
+                    if let Statement::Expr(e) | Statement::Let { value: e, .. } | Statement::Return(Some(e)) = &stmt.node {
+                        self.verify_spawn_captures(e, env, &stmt.span)?;
+                    }
+                }
+                if let Some(else_b) = else_branch {
+                    for stmt in &else_b.statements {
+                        if let Statement::Expr(e) | Statement::Let { value: e, .. } | Statement::Return(Some(e)) = &stmt.node {
+                            self.verify_spawn_captures(e, env, &stmt.span)?;
+                        }
+                    }
+                }
+            }
+            Expr::StructInit { fields, .. } => {
+                for (_, val_expr) in fields {
+                    self.verify_spawn_captures(val_expr, env, span)?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -158,31 +204,85 @@ impl TypeChecker {
             Expr::Literal(Literal::Float(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "Float".into(), generics: vec![] }),
             Expr::Literal(Literal::Bool(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] }),
             Expr::Literal(Literal::String(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "String".into(), generics: vec![] }),
-            
+
             Expr::Variable(name) => {
                 env.get(name).cloned().ok_or_else(|| TypeError {
                     message: format!("Variable no declarada: '{}'", name),
                     span: span.clone(),
                 })
             }
-            
+
+            Expr::If { condition, then_branch, else_branch } => {
+                let cond_type = self.infer_expr(condition, env, span)?;
+                let bool_type = TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] };
+                self.expect_type(&bool_type, &cond_type, span)?;
+
+                let mut then_env = env.clone();
+                let then_type = self.check_block(then_branch, &mut then_env, &bool_type)?;
+
+                if let Some(else_b) = else_branch {
+                    let mut else_env = env.clone();
+                    let else_type = self.check_block(else_b, &mut else_env, &bool_type)?;
+                    self.expect_type(&then_type, &else_type, span)?;
+                }
+
+                Ok(then_type)
+            }
+
+            Expr::StructInit { name, fields } => {
+                let expected_fields = self.structs.get(name).ok_or_else(|| TypeError {
+                    message: format!("Struct no declarado: '{}'", name),
+                    span: span.clone(),
+                })?;
+
+                let mut seen_fields = HashMap::new();
+                for (field_name, field_expr) in fields {
+                    let expected_field = expected_fields.iter().find(|f| &f.name == field_name).ok_or_else(|| TypeError {
+                        message: format!("El campo '{}' no existe en el struct '{}'", field_name, name),
+                        span: span.clone(),
+                    })?;
+
+                    if seen_fields.contains_key(field_name) {
+                        return Err(TypeError {
+                            message: format!("Campo duplicado '{}' en inicialización de '{}'", field_name, name),
+                            span: span.clone(),
+                        });
+                    }
+
+                    let actual_field_type = self.infer_expr(field_expr, env, span)?;
+                    self.expect_type(&expected_field.type_expr, &actual_field_type, span)?;
+                    seen_fields.insert(field_name.clone(), true);
+                }
+
+                for expected_field in expected_fields {
+                    if !seen_fields.contains_key(&expected_field.name) {
+                        return Err(TypeError {
+                            message: format!("Falta el campo obligatorio '{}' al inicializar '{}'", expected_field.name, name),
+                            span: span.clone(),
+                        });
+                    }
+                }
+
+                Ok(TypeExpr::Simple {
+                    qualifier: None,
+                    name: name.clone(),
+                    generics: vec![],
+                })
+            }
+
             Expr::Pipeline { left: _, right: _ } => {
-                // En un checker real, evaluaríamos la firma de 'right'.
-                // Por ahora, como es un test, devolvemos el tipo esperado Tensor.
                 Ok(TypeExpr::Simple { qualifier: Some(LinearQualifier::Unique), name: "Tensor".into(), generics: vec![] })
             }
-            
+
             Expr::Call { callee: _, args: _ } => {
-                // Similar al pipeline
                 Ok(TypeExpr::Simple { qualifier: Some(LinearQualifier::Unique), name: "Tensor".into(), generics: vec![] })
             }
-            
+
             _ => Ok(TypeExpr::Simple { qualifier: None, name: "Unknown".into(), generics: vec![] }),
         }
     }
 
     fn expect_type(&self, expected: &TypeExpr, actual: &TypeExpr, span: &Span) -> Result<(), TypeError> {
-        // Comprobación de igualdad estricta de tipos (en el futuro soportaremos subtipado y refinamientos)
         if expected != actual {
             return Err(TypeError {
                 message: format!("Incompatibilidad de tipos. Esperado: {:?}, Encontrado: {:?}", expected, actual),

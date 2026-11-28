@@ -17,6 +17,9 @@ impl LoweringContext {
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
                 TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
                 TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),
+                // NUEVO: Por ahora, el lowering ignora la declaración del struct 
+                // (ya que no genera código ejecutable per se, solo metadatos de tipos)
+                TopLevelDecl::Struct(_s) => {}
             }
         }
 
@@ -140,7 +143,14 @@ impl LoweringContext {
                 op: op.clone(),
                 operand: Box::new(self.lower_expr(operand)),
             },
+            Expr::If { .. } => {
+                todo!("Implementar Lowering de If a IR")
+            },
+            Expr::StructInit { .. } => {
+                todo!("Implementar Lowering de StructInit a IR")
+            },
             _ => IrExpr::Literal(Literal::Bool(false)), // Fallback temporal para match/block
+            
         }
     }
 }

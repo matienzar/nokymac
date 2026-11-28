@@ -1,0 +1,43 @@
+// 1. Estructuras de datos puras (Sin comportamientos ocultos)
+struct CreatePetPayload { name: String, category: String, price: Float }
+struct PetEvent { id: String, type_name: String, data: String }
+
+// 2. El Caso de Uso (Un tubo vertical de arriba a abajo)
+// Recibimos la request y la conexión a BD como propiedades exclusivas (unique).
+fn handle_create_pet(unique req: HttpRequest, unique db: DbConnection) -> HttpResponse
+    requires req.headers.contains("Authorization")
+{
+    // A. Autenticación Explícita (Cero middlewares mágicos)
+    let token = req.headers.get("Authorization")
+    let user_result = token |> verify_jwt 
+    
+    if user_result.is_error() {
+        return HttpResponse::unauthorized()
+    }
+
+    // B. Parseo y Validación
+    let payload = req.body |> parse_json::<CreatePetPayload>
+    let pet_id = generate_uuid()
+
+    // C. Transacciones como Tipos Lineales (La magia de Perceus)
+    // 'tx' es una variable unique. Si el bloque termina y no hemos hecho 'commit',
+    // el compilador inyectará un 'Drop(tx)', y la VM ejecutará un ROLLBACK automático. Cero fugas.
+    let tx = db |> begin_transaction
+    
+    // D. Escritura CQRS (Modelo de comandos puro hacia PostgreSQL)
+    let sql = "INSERT INTO pets (id, name, category, price) VALUES ($1, $2, $3, $4)"
+    let tx_after_insert = tx |> execute_query(sql, [pet_id, payload.name, payload.category, payload.price])
+
+    // E. Publicación del Evento (Concurrencia Share-Nothing)
+    // Creamos el evento y lo lanzamos a otro hilo. 
+    // Al usar 'spawn event', el hilo hijo se roba la propiedad de 'event'. 
+    // El hilo padre ya no puede tocarlo. Concurrencia 100% segura sin Mutex.
+    let event = PetEvent { id: pet_id, type_name: "PetCreated", data: payload.to_string() }
+    spawn event |> publish_to_kafka 
+
+    // F. Commit explícito (Move destructivo)
+    // Esto consume 'tx_after_insert' definitivamente. 
+    tx_after_insert |> commit_transaction
+
+    return HttpResponse::created(pet_id)
+}
