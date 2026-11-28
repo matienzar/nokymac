@@ -26,16 +26,36 @@ impl LoweringContext {
     fn lower_fn(&mut self, f: &FnDecl, is_task: bool) -> IrFunction {
         let params = f.params.iter().map(|p| IrParam {
             name: p.name.clone(),
-            ty: IrType::Named("Unknown".into()), // Simplificado para avanzar
+            ty: IrType::Named("Unknown".into()),
             qualifier: p.qualifier.clone(),
         }).collect();
+
+        let mut ir_body = self.lower_block(&f.body);
+
+        // INYECCIÓN DE CONTRATOS EN EL IR
+        for contract in &f.contracts {
+            match contract {
+                ContractClause::Requires(expr) => {
+                    let cond = self.lower_expr(expr);
+                    // Las precondiciones se inyectan al inicio de la función
+                    ir_body.insert(0, IrStmt::Assert {
+                        condition: cond,
+                        message: format!("Precondición 'requires' fallida al invocar '{}'", f.name)
+                    });
+                }
+                ContractClause::Ensures(_expr) => {
+                    // Nota: para implementar 'ensures' completo hay que mapear la variable 'result' al valor de retorno.
+                    // Lo dejamos preparado en la estructura para la siguiente iteración.
+                }
+            }
+        }
 
         IrFunction {
             name: f.name.clone(),
             params,
             return_type: IrType::Unit,
             is_task,
-            body: self.lower_block(&f.body),
+            body: ir_body,
         }
     }
 

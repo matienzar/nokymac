@@ -83,6 +83,18 @@ impl PerceusPass {
                     transformed.push(IrStmt::Expr(new_expr));
                     live_vars.extend(used);
                 }
+                IrStmt::Assert { condition, message } => {
+                    let mut used = HashSet::new();
+                    // Procesamos la condición matemática para saber qué variables captura el contrato
+                    let new_condition = Self::process_expr(condition, live_vars, &mut used);
+                    
+                    transformed.push(IrStmt::Assert {
+                        condition: new_condition,
+                        message: message.clone(),
+                    });
+                    // Marcamos las variables del contrato como "vivas" hacia arriba
+                    live_vars.extend(used);
+                }
                 IrStmt::Sync(inner_stmts) => {
                     let inner_transformed = Self::transform_block(inner_stmts, live_vars, borrowed);
                     transformed.push(IrStmt::Sync(inner_transformed));

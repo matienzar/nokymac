@@ -45,6 +45,10 @@ pub enum IrStmt {
         name: String,
         value: IrExpr,
     },
+    Assert {
+        condition: IrExpr,
+        message: String,
+    },
     Assign {
         target: String,
         value: IrExpr,

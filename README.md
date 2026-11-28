@@ -29,23 +29,20 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas:
 * **Fase 4: Type Checker & Concurrencia (Completada ✅)**
   * Validación de firmas de funciones y propagación de tipos.
   * Preservación del calificador lineal (`unique`, `borrow`) en la tabla de símbolos.
-  * **Guardián Share-Nothing**: Análisis recursivo de capturas (`Capture Analysis`) que impide en tiempo de compilación pasar préstamos de memoria a fibras concurrentes (`spawn`).
+  * **Guardián Share-Nothing**: Análisis recursivo de capturas que impide en tiempo de compilación pasar préstamos de memoria a fibras concurrentes (`spawn`).
+  * **Contratos Estáticos**: Traducción algorítmica de precondiciones (`requires`) a instrucciones `Assert` en el IR.
 * **Fase 5: Backend de Ejecución (Nokyma VM) (Completada ✅)**
-  * Máquina virtual de pila en Rust para evaluar Nokyma IR.
-  * Ejecución real de las primitivas de Perceus (`Move` in-place, `Drop` de liberación de memoria real).
+  * Máquina virtual en Rust para evaluar Nokyma IR POST-PERCEUS.
+  * Ejecución real de las primitivas de Perceus (`Move` in-place, `Drop`).
+  * **Design by Contract (Runtime):** Evaluación estricta de aserciones. Si un agente de IA inyecta datos inválidos, la VM aborta la ejecución antes de corromper el estado.
   * Soporte de Built-ins y funciones nativas simuladas (ej. Tensores).
 
-## Estructura del Proyecto
+## Testing y Validación
 
-```text
-nokymac/
-├── src/
-│   ├── lexer.rs     # Tokenización determinista
-│   ├── ast.rs       # Estructuras del Árbol Sintáctico Abstracto
-│   ├── parser.rs    # Análisis gramatical y resolución de precedencia
-│   ├── ir.rs        # Nokyma Intermediate Representation (IR)
-│   ├── lower.rs     # Traductor AST -> IR
-│   ├── perceus.rs   # Algoritmo de gestión de memoria estática
-│   └── main.rs      # CLI y orquestador del pipeline
-├── Cargo.toml
-└── README.md
+Nokyma incluye una batería de tests de integración automatizada (`tests/integration.rs`) que garantiza la estabilidad de la arquitectura aislando la compilación y ejecución de cada caso.
+
+Para ejecutar la suite completa de pruebas arquitectónicas (Camino feliz matemático, bloqueos Share-Nothing y pánicos de Design by Contract):
+
+```bash
+cargo test
+```

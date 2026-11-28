@@ -67,6 +67,18 @@ impl VirtualMachine {
                 IrStmt::Sync(inner) => {
                     self.execute_block(inner)?;
                 }
+                IrStmt::Assert { condition, message } => {
+                    println!("  [VM-CONTRACT] Evaluando contrato matemático...");
+                    let val = self.eval_expr(condition)?;
+                    if let Value::Bool(b) = val {
+                        if !b {
+                            return Err(format!("VIOLACIÓN DE CONTRATO: {}", message));
+                        }
+                        println!("  [VM-CONTRACT] ✅ Contrato superado.");
+                    } else {
+                        return Err("La condición del contrato no evaluó a un booleano".into());
+                    }
+                }
             }
         }
         Ok(Value::Unit)
@@ -124,7 +136,25 @@ impl VirtualMachine {
                     _ => Err(format!("Función nativa no encontrada: {}", func_name))
                 }
             }
-            _ => Err("Expresión no soportada por la VM actual".into()),
+            IrExpr::FieldAccess { base, field } => {
+                let base_val = self.eval_expr(base)?;
+                // Mock: Si es un Tensor y piden "length", devolvemos su valor interno
+                match (base_val, field.as_str()) {
+                    (Value::Tensor(v), "length") => Ok(Value::Int(v)),
+                    _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field))
+                }
+            }
+            IrExpr::Binary { op, left, right } => {
+                let l_val = self.eval_expr(left)?;
+                let r_val = self.eval_expr(right)?;
+                
+                match (op, l_val, r_val) {
+                    (crate::ast::BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
+                    (crate::ast::BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
+                    _ => Err("Operación binaria no implementada en la VM mock".into())
+                }
+            }
+            _ => Err(format!("Expresión no soportada por la VM actual: {:?}", expr)),
         }
     }
 }
