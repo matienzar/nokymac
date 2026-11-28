@@ -1,4 +1,4 @@
-use crate::ast::*;
+use crate::frontend::ast::*;
 use crate::ir::*;
 
 pub struct LoweringContext;
@@ -17,8 +17,6 @@ impl LoweringContext {
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
                 TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
                 TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),
-                // NUEVO: Por ahora, el lowering ignora la declaración del struct 
-                // (ya que no genera código ejecutable per se, solo metadatos de tipos)
                 TopLevelDecl::Struct(_s) => {}
             }
         }
@@ -35,21 +33,16 @@ impl LoweringContext {
 
         let mut ir_body = self.lower_block(&f.body);
 
-        // INYECCIÓN DE CONTRATOS EN EL IR
         for contract in &f.contracts {
             match contract {
                 ContractClause::Requires(expr) => {
                     let cond = self.lower_expr(expr);
-                    // Las precondiciones se inyectan al inicio de la función
                     ir_body.insert(0, IrStmt::Assert {
                         condition: cond,
                         message: format!("Precondición 'requires' fallida al invocar '{}'", f.name)
                     });
                 }
-                ContractClause::Ensures(_expr) => {
-                    // Nota: para implementar 'ensures' completo hay que mapear la variable 'result' al valor de retorno.
-                    // Lo dejamos preparado en la estructura para la siguiente iteración.
-                }
+                ContractClause::Ensures(_expr) => {}
             }
         }
 
@@ -119,8 +112,6 @@ impl LoweringContext {
                 callee: Box::new(self.lower_expr(callee)),
                 args: args.iter().map(|a| self.lower_expr(a)).collect(),
             },
-            // LA MAGIA: Desugaring de Pipeline a llamadas anidadas
-            // a |> f(b)  =>  f(a, b)
             Expr::Pipeline { left, right } => {
                 let lower_left = self.lower_expr(left);
                 match self.lower_expr(right) {
@@ -159,8 +150,7 @@ impl LoweringContext {
                     .map(|(k, v)| (k.clone(), self.lower_expr(v)))
                     .collect(),
             },
-            _ => IrExpr::Literal(Literal::Bool(false)), // Fallback temporal para match/block
-            
+            _ => IrExpr::Literal(Literal::Bool(false)),
         }
     }
 }

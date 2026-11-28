@@ -1,3 +1,4 @@
+use crate::frontend::ast::LinearQualifier;
 use crate::ir::*;
 use std::collections::HashSet;
 
@@ -17,7 +18,7 @@ impl PerceusPass {
         let borrowed_params: HashSet<String> = func
             .params
             .iter()
-            .filter(|p| matches!(p.qualifier, Some(crate::ast::LinearQualifier::Borrow)))
+            .filter(|p| matches!(p.qualifier, Some(LinearQualifier::Borrow)))
             .map(|p| p.name.clone())
             .collect();
 

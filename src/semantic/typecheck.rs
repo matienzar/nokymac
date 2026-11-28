@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 #![allow(unused_variables)]
 
-use crate::ast::*;
+use crate::frontend::ast::*;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]

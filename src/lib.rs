@@ -1,8 +1,15 @@
-pub mod ast;
+pub mod frontend {
+    pub mod ast;
+    pub mod lexer;
+    pub mod parser;
+}
+
+pub mod semantic {
+    pub mod typecheck;
+}
+
 pub mod ir;
-pub mod lexer;
-pub mod lower;
-pub mod parser;
-pub mod perceus;
-pub mod typecheck;
-pub mod vm;
+
+pub mod runtime {
+    pub mod vm;
+}

@@ -1,11 +1,14 @@
-use nokymac::{lexer, lower, parser, perceus, typecheck, vm};
+use nokymac::frontend::{lexer, parser};
+use nokymac::ir::{self, lower, perceus};
+use nokymac::runtime::vm;
+use nokymac::semantic::typecheck;
 use std::env;
 use std::fs;
 use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    
+
     if args.len() < 3 {
         eprintln!("Uso: nokymac [check | run] <archivo.nk>");
         eprintln!("  check : Analiza la sintaxis, tipos y contratos Share-Nothing.");
@@ -26,7 +29,7 @@ fn main() {
         eprintln!("❌ Error Léxico: {}", msg);
         process::exit(1);
     });
-    
+
     let mut parser = parser::Parser::new(tokens);
     let ast = parser.parse_program().unwrap_or_else(|err| {
         eprintln!("❌ Error Sintáctico: {} (cerca del byte {:?})", err.message, err.span);
@@ -52,7 +55,7 @@ fn main() {
 
     // 3. Lowering & Perceus Optimizer
     let mut lowerer = lower::LoweringContext::new();
-    let mut ir_module = lowerer.lower_program(&ast);
+    let mut ir_module: ir::IrModule = lowerer.lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir_module);
 
     // 4. Nokyma VM

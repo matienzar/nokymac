@@ -1,3 +1,4 @@
+use crate::frontend::ast::{BinaryOp, Literal};
 use crate::ir::*;
 use std::collections::HashMap;
 
@@ -94,10 +95,10 @@ impl VirtualMachine {
 
     fn eval_expr(&mut self, expr: &IrExpr) -> Result<Value, String> {
         match expr {
-            IrExpr::Literal(crate::ast::Literal::Int(v)) => Ok(Value::Int(*v)),
-            IrExpr::Literal(crate::ast::Literal::Float(v)) => Ok(Value::Float(*v)),
-            IrExpr::Literal(crate::ast::Literal::Bool(v)) => Ok(Value::Bool(*v)),
-            IrExpr::Literal(crate::ast::Literal::String(v)) => Ok(Value::String(v.clone())),
+            IrExpr::Literal(Literal::Int(v)) => Ok(Value::Int(*v)),
+            IrExpr::Literal(Literal::Float(v)) => Ok(Value::Float(*v)),
+            IrExpr::Literal(Literal::Bool(v)) => Ok(Value::Bool(*v)),
+            IrExpr::Literal(Literal::String(v)) => Ok(Value::String(v.clone())),
 
             IrExpr::Var(name) => {
                 self.env.get(name).cloned().ok_or_else(|| format!("Variable no encontrada en VM: {}", name))
@@ -174,8 +175,8 @@ impl VirtualMachine {
                 let base_val = self.eval_expr(base)?;
                 match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
-                    (Value::Struct { name, mut fields }, f) => {
-                        fields.remove(f).ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name))
+                    (Value::Struct { name, fields }, f) => {
+                        fields.get(f).cloned().ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name))
                     }
                     _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field)),
                 }
@@ -185,8 +186,8 @@ impl VirtualMachine {
                 let r_val = self.eval_expr(right)?;
 
                 match (op, l_val, r_val) {
-                    (crate::ast::BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
-                    (crate::ast::BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
+                    (BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
+                    (BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
                     _ => Err("Operación binaria no implementada en la VM mock".into()),
                 }
             }

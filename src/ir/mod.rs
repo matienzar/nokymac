@@ -1,5 +1,8 @@
-use crate::ast::{BinaryOp, LinearQualifier, Literal, UnaryOp};
+use crate::frontend::ast::{BinaryOp, LinearQualifier, Literal, UnaryOp};
 use serde::{Deserialize, Serialize};
+
+pub mod lower;
+pub mod perceus;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IrModule {

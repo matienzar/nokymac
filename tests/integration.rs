@@ -1,4 +1,8 @@
-use nokymac::{lexer, lower, parser, perceus, typecheck, vm};
+use nokymac::frontend::{lexer, parser};
+use nokymac::ir::{lower, perceus};
+use nokymac::runtime::vm;
+use nokymac::semantic::typecheck;
+
 
 /// Helper que lanza el pipeline completo de Nokyma para los tests
 fn run_nokyma(source: &str, input_tensor: i64) -> Result<vm::Value, String> {
@@ -126,22 +130,22 @@ fn test_struct_init_and_field_access_in_vm() {
         }
     "#;
 
-    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
-    let mut parser = nokymac::parser::Parser::new(tokens);
+    let tokens = lexer::tokenize(source).expect("lex ok");
+    let mut parser = parser::Parser::new(tokens);
     let program = parser.parse_program().expect("parse ok");
 
-    let mut checker = nokymac::typecheck::TypeChecker::new();
+    let mut checker = typecheck::TypeChecker::new();
     checker.check_program(&program).expect("typecheck ok");
 
-    let mut lowerer = nokymac::lower::LoweringContext::new();
+    let mut lowerer = lower::LoweringContext::new();
     let mut ir = lowerer.lower_program(&program);
-    nokymac::perceus::PerceusPass::transform_module(&mut ir);
+    perceus::PerceusPass::transform_module(&mut ir);
 
     let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
-    let mut vm = nokymac::vm::VirtualMachine::new();
+    let mut vm = vm::VirtualMachine::new();
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
-    assert!(matches!(result, nokymac::vm::Value::Int(42)));
+    assert!(matches!(result, vm::Value::Int(42)));
 }
 
 #[test]
@@ -157,9 +161,9 @@ fn test_if_else_branches_and_condition_typecheck() {
         }
     "#;
 
-    let tokens = nokymac::lexer::tokenize(valid_source).expect("lex ok");
-    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
-    nokymac::typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let tokens = lexer::tokenize(valid_source).expect("lex ok");
+    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
 
     let invalid_cond = r#"
         fn bad() -> Int {
@@ -170,9 +174,9 @@ fn test_if_else_branches_and_condition_typecheck() {
         }
     "#;
 
-    let bad_tokens = nokymac::lexer::tokenize(invalid_cond).expect("lex ok");
-    let bad_prog = nokymac::parser::Parser::new(bad_tokens).parse_program().expect("parse ok");
-    let err = nokymac::typecheck::TypeChecker::new().check_program(&bad_prog);
+    let bad_tokens = lexer::tokenize(invalid_cond).expect("lex ok");
+    let bad_prog = parser::Parser::new(bad_tokens).parse_program().expect("parse ok");
+    let err = typecheck::TypeChecker::new().check_program(&bad_prog);
     assert!(err.is_err(), "condición no Bool debe fallar en TypeChecker");
 }
 
@@ -189,9 +193,9 @@ fn test_struct_init_missing_field_fails_typecheck() {
         }
     "#;
 
-    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
-    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
-    let err = nokymac::typecheck::TypeChecker::new().check_program(&program);
+    let tokens = lexer::tokenize(source).expect("lex ok");
+    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let err = typecheck::TypeChecker::new().check_program(&program);
     assert!(err.is_err(), "faltar un campo obligatorio en StructInit debe fallar");
 }
 
@@ -207,8 +211,8 @@ fn test_spawn_rejects_borrow_inside_struct_init() {
         }
     "#;
 
-    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
-    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
-    let err = nokymac::typecheck::TypeChecker::new().check_program(&program);
+    let tokens = lexer::tokenize(source).expect("lex ok");
+    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let err = typecheck::TypeChecker::new().check_program(&program);
     assert!(err.is_err(), "spawn no puede capturar una variable borrow dentro de StructInit");
 }

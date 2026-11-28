@@ -1,5 +1,5 @@
-use crate::ast::*;
-use crate::lexer::{SpannedToken, Token};
+use crate::frontend::ast::*;
+use crate::frontend::lexer::{SpannedToken, Token};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError {
