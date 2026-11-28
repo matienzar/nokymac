@@ -46,3 +46,11 @@ Para ejecutar la suite completa de pruebas arquitectónicas (Camino feliz matem�
 ```bash
 cargo test
 ```
+
+## Uso del CLI (Nokymac)
+
+El compilador funciona como una herramienta de línea de comandos estándar.
+
+Para validar estáticamente un archivo (Sintaxis, Type Checking, Share-Nothing y Perceus Liveness):
+```bash
+cargo run -- check script.nk

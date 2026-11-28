@@ -1,0 +1,7 @@
+fn main(unique data: Tensor) -> unique Tensor
+    requires data.length > 0
+{
+    let a = data |> calculate_metrics
+    let b = data |> normalize |> compute(42)
+    return b
+}

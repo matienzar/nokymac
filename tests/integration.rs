@@ -85,3 +85,29 @@ fn test_error_contrato_design_by_contract() {
         "La VM no abortó la ejecución al violar la precondición"
     );
 }
+
+#[test]
+fn test_memoria_perceus_reutilizacion_y_move() {
+    // Aquí obligamos al compilador a lidiar con 'data' dos veces.
+    // Además, guardamos el primer resultado en 'a' pero nunca lo usamos.
+    let code = r#"
+        fn process(unique data: Tensor) -> unique Tensor
+            requires data.length > 0
+        {
+            let a = data |> calculate_metrics
+            let b = data |> normalize |> compute(42)
+            return b
+        }
+    "#;
+
+    // Ejecutamos con un Tensor válido (100)
+    let result = run_nokyma(code, 100).expect("El pipeline falló en la ejecución del test Dup");
+    
+    // El cálculo del pipeline b = normalize(data) |> compute(42) 
+    // => (100 + 10) * 42 = 4620
+    if let vm::Value::Tensor(val) = result {
+        assert_eq!(val, 4620, "El valor final tras reutilizar memoria no es correcto");
+    } else {
+        panic!("El tipo de retorno no es un Tensor");
+    }
+}
