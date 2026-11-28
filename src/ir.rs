@@ -1,0 +1,85 @@
+use crate::ast::{BinaryOp, LinearQualifier, Literal, UnaryOp};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrModule {
+    pub functions: Vec<IrFunction>,
+    pub types: Vec<IrTypeDef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrTypeDef {
+    pub name: String,
+    // Por ahora simplificamos la definición a un alias de tipo IR
+    pub base_type: IrType, 
+    pub refinement: Option<IrExpr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum IrType {
+    Named(String),
+    Unique(Box<IrType>),
+    Borrow(Box<IrType>),
+    Unit,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrParam {
+    pub name: String,
+    pub ty: IrType,
+    pub qualifier: Option<LinearQualifier>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrFunction {
+    pub name: String,
+    pub params: Vec<IrParam>,
+    pub return_type: IrType,
+    pub is_task: bool,
+    pub body: Vec<IrStmt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum IrStmt {
+    Let {
+        name: String,
+        value: IrExpr,
+    },
+    Assign {
+        target: String,
+        value: IrExpr,
+    },
+    Expr(IrExpr),
+    Return(Option<IrExpr>),
+    Sync(Vec<IrStmt>),
+    Spawn(IrExpr),
+    
+    // Primitivas de Perceus (se inyectarán en la siguiente pasada)
+    Dup(String),
+    Drop(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum IrExpr {
+    Literal(Literal),
+    Var(String),
+    Move(String), // Consumo destructivo de una variable
+    FieldAccess {
+        base: Box<IrExpr>,
+        field: String,
+    },
+    Call {
+        callee: Box<IrExpr>,
+        args: Vec<IrExpr>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<IrExpr>,
+        right: Box<IrExpr>,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<IrExpr>,
+    },
+    // Los bloques y pipelines desaparecen o se aplanan
+}

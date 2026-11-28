@@ -1,0 +1,179 @@
+use serde::{Deserialize, Serialize};
+
+pub type Span = std::ops::Range<usize>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Spanned<T> {
+    pub node: T,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Program {
+    pub declarations: Vec<Spanned<TopLevelDecl>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum TopLevelDecl {
+    Type(TypeDecl),
+    Fn(FnDecl),
+    Task(TaskDecl),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TypeDecl {
+    pub name: String,
+    pub type_expr: TypeExpr,
+    pub refinement: Option<Expr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum LinearQualifier {
+    Unique,
+    Borrow,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum TypeExpr {
+    Simple {
+        qualifier: Option<LinearQualifier>,
+        name: String,
+        generics: Vec<TypeExpr>,
+    },
+    Sum(Vec<Variant>),
+    Product(Vec<FieldDecl>),
+    Channel(Box<TypeExpr>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Variant {
+    pub name: String,
+    pub parameters: Vec<TypeExpr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldDecl {
+    pub name: String,
+    pub type_expr: TypeExpr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Param {
+    pub qualifier: Option<LinearQualifier>,
+    pub name: String,
+    pub type_expr: TypeExpr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ContractClause {
+    Requires(Expr),
+    Ensures(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FnDecl {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub return_type: Option<TypeExpr>,
+    pub contracts: Vec<ContractClause>,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskDecl {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Block {
+    pub statements: Vec<Spanned<Statement>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Statement {
+    Let {
+        name: String,
+        type_expr: Option<TypeExpr>,
+        value: Expr,
+    },
+    Assignment {
+        target: String,
+        value: Expr,
+    },
+    Expr(Expr),
+    Sync(Block),
+    Return(Option<Expr>),
+    Spawn(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Expr {
+    Literal(Literal),
+    Variable(String),
+    Call {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    FieldAccess {
+        base: Box<Expr>,
+        field: String,
+    },
+    Pipeline {
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Match {
+        target: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
+    Block(Block),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatchArm {
+    pub pattern: Pattern,
+    pub body: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Pattern {
+    Wildcard,
+    Literal(Literal),
+    Variable(String),
+    Variant {
+        name: String,
+        subpatterns: Vec<Pattern>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Literal {
+    Int(i64),
+    Float(f64),
+    String(String),
+    Bool(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BinaryOp {
+    Add, Sub, Mul, Div,
+    Eq, Neq, Lt, Lte, Gt, Gte,
+    And, Or,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum UnaryOp {
+    Not,
+    Neg,
+}
