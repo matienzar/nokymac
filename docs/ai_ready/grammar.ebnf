@@ -1,0 +1,18 @@
+Program ::= Decl*
+Decl ::= FnDecl
+FnDecl ::= "fn" Ident "(" ParamList ")" "->" TypeExpr ContractClause* Block
+ParamList ::= (Param ("," Param)*)?
+Param ::= Qualifier? Ident ":" TypeExpr
+Qualifier ::= "unique" | "borrow"
+ContractClause ::= "requires" Expr | "ensures" Expr
+Block ::= "{" Stmt* "}"
+Stmt ::= "let" Ident "=" Expr
+       | "return" Expr?
+       | "spawn" Expr
+       | "sync" Block
+       | Expr
+Expr ::= PipelineExpr
+PipelineExpr ::= CallExpr ("|>" CallExpr)*
+CallExpr ::= Ident "(" ArgList ")" | Ident
+ArgList ::= (Expr ("," Expr)*)?
+TypeExpr ::= Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?
