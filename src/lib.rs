@@ -5,3 +5,4 @@ pub mod lower;
 pub mod parser;
 pub mod perceus;
 pub mod typecheck;
+pub mod vm;

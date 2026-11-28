@@ -30,7 +30,10 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas:
   * Validación de firmas de funciones y propagación de tipos.
   * Preservación del calificador lineal (`unique`, `borrow`) en la tabla de símbolos.
   * **Guardián Share-Nothing**: Análisis recursivo de capturas (`Capture Analysis`) que impide en tiempo de compilación pasar préstamos de memoria a fibras concurrentes (`spawn`).
-* **Fase 5: Backend de Ejecución (Nokyma VM) (Pendiente 🚧)**
+* **Fase 5: Backend de Ejecución (Nokyma VM) (Completada ✅)**
+  * Máquina virtual de pila en Rust para evaluar Nokyma IR.
+  * Ejecución real de las primitivas de Perceus (`Move` in-place, `Drop` de liberación de memoria real).
+  * Soporte de Built-ins y funciones nativas simuladas (ej. Tensores).
 
 ## Estructura del Proyecto
 
