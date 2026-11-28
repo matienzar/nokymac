@@ -67,7 +67,8 @@ impl Parser {
             while !self.check(Token::RBrace) && !self.is_at_end() {
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
-                fields.push(FieldDecl { name, type_expr: self.parse_type_expr()? });
+                let type_expr = self.parse_type_expr()?;
+                fields.push(FieldDecl { name, type_expr });
                 if !self.match_token(Token::Comma) { break; }
             }
             self.expect(Token::RBrace)?;
@@ -86,25 +87,6 @@ impl Parser {
         else { None };
 
         let name = self.expect_identifier()?;
-
-        if self.match_token(Token::LBrace) {
-            let mut variants = Vec::new();
-            while !self.check(Token::RBrace) && !self.is_at_end() {
-                let v_name = self.expect_identifier()?;
-                let mut parameters = Vec::new();
-                if self.match_token(Token::LParen) {
-                    while !self.check(Token::RParen) && !self.is_at_end() {
-                        parameters.push(self.parse_type_expr()?);
-                        if !self.match_token(Token::Comma) { break; }
-                    }
-                    self.expect(Token::RParen)?;
-                }
-                variants.push(Variant { name: v_name, parameters });
-                if !self.match_token(Token::Comma) { break; }
-            }
-            self.expect(Token::RBrace)?;
-            return Ok(TypeExpr::Sum(variants));
-        }
 
         let mut generics = Vec::new();
         if self.match_token(Token::LBracket) {
