@@ -82,7 +82,6 @@ impl TypeChecker {
             generics: vec![],
         });
 
-        // Simular las funciones externas que usamos en el pipeline del test
         local_env.insert("normalize".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
         local_env.insert("compute".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
         local_env.insert("calculate_metrics".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
@@ -96,7 +95,7 @@ impl TypeChecker {
         &self,
         block: &Block,
         env: &mut HashMap<String, TypeExpr>,
-        expected_ret: &TypeExpr,
+        fn_return_type: &TypeExpr,
     ) -> Result<TypeExpr, TypeError> {
         let mut last_type = TypeExpr::Simple {
             qualifier: None,
@@ -107,7 +106,7 @@ impl TypeChecker {
         for stmt in &block.statements {
             match &stmt.node {
                 Statement::Let { name, value, type_expr } => {
-                    let inferred_type = self.infer_expr(value, env, &stmt.span)?;
+                    let inferred_type = self.infer_expr(value, env, fn_return_type, &stmt.span)?;
                     if let Some(declared_type) = type_expr {
                         self.expect_type(declared_type, &inferred_type, &stmt.span)?;
                     }
@@ -120,10 +119,10 @@ impl TypeChecker {
                 }
                 Statement::Return(opt_expr) => {
                     let actual_ret = match opt_expr {
-                        Some(expr) => self.infer_expr(expr, env, &stmt.span)?,
+                        Some(expr) => self.infer_expr(expr, env, fn_return_type, &stmt.span)?,
                         None => TypeExpr::Simple { qualifier: None, name: "Unit".into(), generics: vec![] },
                     };
-                    self.expect_type(expected_ret, &actual_ret, &stmt.span)?;
+                    self.expect_type(fn_return_type, &actual_ret, &stmt.span)?;
                     last_type = actual_ret;
                 }
                 Statement::Spawn(expr) => {
@@ -136,10 +135,10 @@ impl TypeChecker {
                 }
                 Statement::Sync(inner_block) => {
                     let mut sync_env = env.clone();
-                    last_type = self.check_block(inner_block, &mut sync_env, expected_ret)?;
+                    last_type = self.check_block(inner_block, &mut sync_env, fn_return_type)?;
                 }
                 Statement::Expr(expr) => {
-                    last_type = self.infer_expr(expr, env, &stmt.span)?;
+                    last_type = self.infer_expr(expr, env, fn_return_type, &stmt.span)?;
                 }
                 _ => {}
             }
@@ -198,7 +197,13 @@ impl TypeChecker {
         Ok(())
     }
 
-    fn infer_expr(&self, expr: &Expr, env: &HashMap<String, TypeExpr>, span: &Span) -> Result<TypeExpr, TypeError> {
+    fn infer_expr(
+        &self,
+        expr: &Expr,
+        env: &HashMap<String, TypeExpr>,
+        fn_return_type: &TypeExpr,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
         match expr {
             Expr::Literal(Literal::Int(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "Int".into(), generics: vec![] }),
             Expr::Literal(Literal::Float(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "Float".into(), generics: vec![] }),
@@ -212,17 +217,38 @@ impl TypeChecker {
                 })
             }
 
+            Expr::FieldAccess { base, field } => {
+                let base_type = self.infer_expr(base, env, fn_return_type, span)?;
+                match base_type {
+                    TypeExpr::Simple { name: struct_name, .. } => {
+                        let fields = self.structs.get(&struct_name).ok_or_else(|| TypeError {
+                            message: format!("El tipo '{}' no es un struct con campos conocidos", struct_name),
+                            span: span.clone(),
+                        })?;
+                        let field_decl = fields.iter().find(|f| &f.name == field).ok_or_else(|| TypeError {
+                            message: format!("El campo '{}' no existe en el struct '{}'", field, struct_name),
+                            span: span.clone(),
+                        })?;
+                        Ok(field_decl.type_expr.clone())
+                    }
+                    _ => Err(TypeError {
+                        message: format!("No se puede acceder al campo '{}' en el tipo {:?}", field, base_type),
+                        span: span.clone(),
+                    }),
+                }
+            }
+
             Expr::If { condition, then_branch, else_branch } => {
-                let cond_type = self.infer_expr(condition, env, span)?;
+                let cond_type = self.infer_expr(condition, env, fn_return_type, span)?;
                 let bool_type = TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] };
                 self.expect_type(&bool_type, &cond_type, span)?;
 
                 let mut then_env = env.clone();
-                let then_type = self.check_block(then_branch, &mut then_env, &bool_type)?;
+                let then_type = self.check_block(then_branch, &mut then_env, fn_return_type)?;
 
                 if let Some(else_b) = else_branch {
                     let mut else_env = env.clone();
-                    let else_type = self.check_block(else_b, &mut else_env, &bool_type)?;
+                    let else_type = self.check_block(else_b, &mut else_env, fn_return_type)?;
                     self.expect_type(&then_type, &else_type, span)?;
                 }
 
@@ -249,7 +275,7 @@ impl TypeChecker {
                         });
                     }
 
-                    let actual_field_type = self.infer_expr(field_expr, env, span)?;
+                    let actual_field_type = self.infer_expr(field_expr, env, fn_return_type, span)?;
                     self.expect_type(&expected_field.type_expr, &actual_field_type, span)?;
                     seen_fields.insert(field_name.clone(), true);
                 }

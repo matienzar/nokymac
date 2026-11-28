@@ -363,7 +363,15 @@ impl Parser {
         if let Some(Token::Ident(name)) = self.peek_token() {
             self.advance();
 
-            if self.match_token(Token::LBrace) {
+            let is_struct_init = self.check(Token::LBrace)
+                && matches!(
+                    (self.tokens.get(self.cursor + 1).map(|t| &t.token),
+                     self.tokens.get(self.cursor + 2).map(|t| &t.token)),
+                    (Some(Token::Ident(_)), Some(Token::Colon)) | (Some(Token::RBrace), _)
+                );
+
+            if is_struct_init {
+                self.expect(Token::LBrace)?;
                 let mut fields = Vec::new();
                 while !self.check(Token::RBrace) && !self.is_at_end() {
                     let field_name = self.expect_identifier()?;

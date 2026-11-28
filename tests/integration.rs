@@ -111,3 +111,104 @@ fn test_memoria_perceus_reutilizacion_y_move() {
         panic!("El tipo de retorno no es un Tensor");
     }
 }
+
+#[test]
+fn test_struct_init_and_field_access_in_vm() {
+    let source = r#"
+        struct Pet {
+            id: Int,
+            active: Bool,
+        }
+
+        fn main() -> Int {
+            let p = Pet { id: 42, active: true }
+            return p.id
+        }
+    "#;
+
+    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
+    let mut parser = nokymac::parser::Parser::new(tokens);
+    let program = parser.parse_program().expect("parse ok");
+
+    let mut checker = nokymac::typecheck::TypeChecker::new();
+    checker.check_program(&program).expect("typecheck ok");
+
+    let mut lowerer = nokymac::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&program);
+    nokymac::perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let mut vm = nokymac::vm::VirtualMachine::new();
+    let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
+
+    assert!(matches!(result, nokymac::vm::Value::Int(42)));
+}
+
+#[test]
+fn test_if_else_branches_and_condition_typecheck() {
+    let valid_source = r#"
+        fn pick(flag: Bool) -> Int {
+            let x = if flag {
+                return 10
+            } else {
+                return 20
+            }
+            return x
+        }
+    "#;
+
+    let tokens = nokymac::lexer::tokenize(valid_source).expect("lex ok");
+    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
+    nokymac::typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+
+    let invalid_cond = r#"
+        fn bad() -> Int {
+            if 123 {
+                return 1
+            }
+            return 0
+        }
+    "#;
+
+    let bad_tokens = nokymac::lexer::tokenize(invalid_cond).expect("lex ok");
+    let bad_prog = nokymac::parser::Parser::new(bad_tokens).parse_program().expect("parse ok");
+    let err = nokymac::typecheck::TypeChecker::new().check_program(&bad_prog);
+    assert!(err.is_err(), "condición no Bool debe fallar en TypeChecker");
+}
+
+#[test]
+fn test_struct_init_missing_field_fails_typecheck() {
+    let source = r#"
+        struct Pet {
+            id: Int,
+            name: String,
+        }
+
+        fn main() {
+            let p = Pet { id: 1 }
+        }
+    "#;
+
+    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
+    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let err = nokymac::typecheck::TypeChecker::new().check_program(&program);
+    assert!(err.is_err(), "faltar un campo obligatorio en StructInit debe fallar");
+}
+
+#[test]
+fn test_spawn_rejects_borrow_inside_struct_init() {
+    let source = r#"
+        struct Wrapper {
+            ref_val: Int,
+        }
+
+        fn run(borrow item: Int) {
+            spawn Wrapper { ref_val: item }
+        }
+    "#;
+
+    let tokens = nokymac::lexer::tokenize(source).expect("lex ok");
+    let program = nokymac::parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let err = nokymac::typecheck::TypeChecker::new().check_program(&program);
+    assert!(err.is_err(), "spawn no puede capturar una variable borrow dentro de StructInit");
+}

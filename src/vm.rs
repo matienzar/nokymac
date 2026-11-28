@@ -7,7 +7,11 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     String(String),
-    Tensor(i64), // Para la prueba, un Tensor es solo un número (su tamaño o valor interno)
+    Tensor(i64),
+    Struct {
+        name: String,
+        fields: HashMap<String, Value>,
+    },
     Unit,
 }
 
@@ -21,7 +25,6 @@ impl VirtualMachine {
     }
 
     pub fn execute_function(&mut self, func: &IrFunction, args: Vec<Value>) -> Result<Value, String> {
-        // Cargar argumentos en el entorno
         for (i, param) in func.params.iter().enumerate() {
             if let Some(val) = args.get(i) {
                 self.env.insert(param.name.clone(), val.clone());
@@ -32,26 +35,30 @@ impl VirtualMachine {
     }
 
     fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<Value, String> {
+        let mut last_val = Value::Unit;
         for stmt in stmts {
             match stmt {
                 IrStmt::Let { name, value } => {
                     let val = self.eval_expr(value)?;
                     self.env.insert(name.clone(), val);
+                    last_val = Value::Unit;
                 }
                 IrStmt::Assign { target, value } => {
                     let val = self.eval_expr(value)?;
                     self.env.insert(target.clone(), val);
+                    last_val = Value::Unit;
                 }
                 IrStmt::Expr(expr) => {
-                    self.eval_expr(expr)?;
+                    last_val = self.eval_expr(expr)?;
                 }
                 IrStmt::Drop(name) => {
-                    // Magia Perceus en tiempo de ejecución: liberamos la memoria real
                     println!("  [VM-MEM] Liberando memoria (Drop): {}", name);
                     self.env.remove(name);
+                    last_val = Value::Unit;
                 }
                 IrStmt::Dup(name) => {
                     println!("  [VM-MEM] Incrementando ref (Dup): {}", name);
+                    last_val = Value::Unit;
                 }
                 IrStmt::Return(opt_expr) => {
                     return match opt_expr {
@@ -61,11 +68,11 @@ impl VirtualMachine {
                 }
                 IrStmt::Spawn(expr) => {
                     println!("  [VM-THREAD] Lanzando fibra concurrente aislada...");
-                    // En una VM real, esto invocaría un std::thread o tokio::spawn
                     self.eval_expr(expr)?;
+                    last_val = Value::Unit;
                 }
                 IrStmt::Sync(inner) => {
-                    self.execute_block(inner)?;
+                    last_val = self.execute_block(inner)?;
                 }
                 IrStmt::Assert { condition, message } => {
                     println!("  [VM-CONTRACT] Evaluando contrato matemático...");
@@ -78,10 +85,11 @@ impl VirtualMachine {
                     } else {
                         return Err("La condición del contrato no evaluó a un booleano".into());
                     }
+                    last_val = Value::Unit;
                 }
             }
         }
-        Ok(Value::Unit)
+        Ok(last_val)
     }
 
     fn eval_expr(&mut self, expr: &IrExpr) -> Result<Value, String> {
@@ -90,17 +98,44 @@ impl VirtualMachine {
             IrExpr::Literal(crate::ast::Literal::Float(v)) => Ok(Value::Float(*v)),
             IrExpr::Literal(crate::ast::Literal::Bool(v)) => Ok(Value::Bool(*v)),
             IrExpr::Literal(crate::ast::Literal::String(v)) => Ok(Value::String(v.clone())),
-            
+
             IrExpr::Var(name) => {
                 self.env.get(name).cloned().ok_or_else(|| format!("Variable no encontrada en VM: {}", name))
             }
             IrExpr::Move(name) => {
-                // Magia Perceus: Move destructivo in-place. Sacamos el valor sin clonar.
                 println!("  [VM-MEM] Movimiento destructivo (Move in-place): {}", name);
                 self.env.remove(name).ok_or_else(|| format!("Variable vacía en Move: {}", name))
             }
+            IrExpr::StructInit { name, fields } => {
+                let mut eval_fields = HashMap::new();
+                for (field_name, field_expr) in fields {
+                    let val = self.eval_expr(field_expr)?;
+                    eval_fields.insert(field_name.clone(), val);
+                }
+                Ok(Value::Struct {
+                    name: name.clone(),
+                    fields: eval_fields,
+                })
+            }
+            IrExpr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let cond_val = self.eval_expr(condition)?;
+                match cond_val {
+                    Value::Bool(true) => self.execute_block(then_branch),
+                    Value::Bool(false) => {
+                        if let Some(else_b) = else_branch {
+                            self.execute_block(else_b)
+                        } else {
+                            Ok(Value::Unit)
+                        }
+                    }
+                    _ => Err("La condición de 'if' no evaluó a Bool".into()),
+                }
+            }
             IrExpr::Call { callee, args } => {
-                // Funciones Nativas Mockeadas para el test
                 let func_name = match &**callee {
                     IrExpr::Var(n) | IrExpr::Move(n) => n.clone(),
                     _ => return Err("Solo soportamos llamadas directas en esta VM".into()),
@@ -111,7 +146,6 @@ impl VirtualMachine {
                     eval_args.push(self.eval_expr(arg)?);
                 }
 
-                // Built-ins de Nokyma para el pipeline
                 match func_name.as_str() {
                     "calculate_metrics" => {
                         println!("  [VM-NATIVE] calculate_metrics() ejecutado en background.");
@@ -120,7 +154,7 @@ impl VirtualMachine {
                     "normalize" => {
                         if let Value::Tensor(v) = eval_args[0] {
                             println!("  [VM-NATIVE] normalize() -> ajustando tensor.");
-                            Ok(Value::Tensor(v + 10)) // Simulamos una transformación
+                            Ok(Value::Tensor(v + 10))
                         } else {
                             Err("normalize espera un Tensor".into())
                         }
@@ -128,30 +162,32 @@ impl VirtualMachine {
                     "compute" => {
                         if let (Value::Tensor(t), Value::Int(i)) = (&eval_args[0], &eval_args[1]) {
                             println!("  [VM-NATIVE] compute() -> operando tensor con {}.", i);
-                            Ok(Value::Tensor(t * i)) // Simulamos el computo final
+                            Ok(Value::Tensor(t * i))
                         } else {
                             Err("compute espera (Tensor, Int)".into())
                         }
                     }
-                    _ => Err(format!("Función nativa no encontrada: {}", func_name))
+                    _ => Err(format!("Función nativa no encontrada: {}", func_name)),
                 }
             }
             IrExpr::FieldAccess { base, field } => {
                 let base_val = self.eval_expr(base)?;
-                // Mock: Si es un Tensor y piden "length", devolvemos su valor interno
                 match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
-                    _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field))
+                    (Value::Struct { name, mut fields }, f) => {
+                        fields.remove(f).ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name))
+                    }
+                    _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field)),
                 }
             }
             IrExpr::Binary { op, left, right } => {
                 let l_val = self.eval_expr(left)?;
                 let r_val = self.eval_expr(right)?;
-                
+
                 match (op, l_val, r_val) {
                     (crate::ast::BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
                     (crate::ast::BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
-                    _ => Err("Operación binaria no implementada en la VM mock".into())
+                    _ => Err("Operación binaria no implementada en la VM mock".into()),
                 }
             }
             _ => Err(format!("Expresión no soportada por la VM actual: {:?}", expr)),
