@@ -38,6 +38,7 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas:
   * Ejecución real de las primitivas de Perceus (`Move` in-place, `Drop`).
   * **Design by Contract (Runtime):** Evaluación estricta de aserciones. Si un agente de IA inyecta datos inválidos, la VM aborta la ejecución antes de corromper el estado.
   * Soporte de Built-ins y funciones nativas simuladas (ej. Tensores).
+  * **Aislamiento de Entorno (Stack Frames):** Llamadas a funciones de usuario gestionadas mediante clonación y sustitución de contextos (*environments*) que impiden colisiones o sobreescritura de memoria local.
 
 ## Contratos Design-by-Contract (`requires` y `ensures`)
 

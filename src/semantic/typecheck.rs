@@ -324,7 +324,26 @@ impl TypeChecker {
                 Ok(TypeExpr::Simple { qualifier: Some(LinearQualifier::Unique), name: "Tensor".into(), generics: vec![] })
             }
 
-            Expr::Call { callee: _, args: _ } => {
+            Expr::Call { callee, args } => {
+                if let Expr::Variable(func_name) = &**callee {
+                    // 1. Buscamos si es una función de usuario definida en el módulo
+                    if let Some(signature) = self.functions.get(func_name) {
+                        if args.len() != signature.params.len() {
+                            return Err(TypeError {
+                                message: format!("La función '{}' espera {} argumentos, pero se pasaron {}", func_name, signature.params.len(), args.len()),
+                                span: span.clone(),
+                            });
+                        }
+                        // Chequeamos que el tipo de cada argumento coincida con la firma
+                        for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
+                            let arg_type = self.infer_expr(arg_expr, env, fn_return_type, span)?;
+                            self.expect_type(expected_type, &arg_type, span)?;
+                        }
+                        return Ok(signature.return_type.clone());
+                    }
+                }
+                
+                // Fallback temporal para funciones nativas (normalize, compute)
                 Ok(TypeExpr::Simple { qualifier: Some(LinearQualifier::Unique), name: "Tensor".into(), generics: vec![] })
             }
 

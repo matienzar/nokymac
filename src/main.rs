@@ -60,7 +60,7 @@ fn main() {
 
     // 4. Nokyma VM
     println!("🚀 Nokyma VM: Ejecutando '{}'...\n", filename);
-    let mut runtime = vm::VirtualMachine::new();
+    let mut runtime = vm::VirtualMachine::new(&ir_module);
 
     // Buscamos la función de entrada 'main'
     let main_func = ir_module.functions.iter().find(|f| f.name == "main").unwrap_or_else(|| {

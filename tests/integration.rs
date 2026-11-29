@@ -23,7 +23,7 @@ fn run_nokyma(source: &str, input_tensor: i64) -> Result<vm::Value, String> {
     perceus::PerceusPass::transform_module(&mut ir_module);
 
     // 5. Virtual Machine Execution
-    let mut runtime = vm::VirtualMachine::new();
+    let mut runtime = vm::VirtualMachine::new(&ir_module);
     let main_func = ir_module
         .functions
         .iter()
@@ -142,7 +142,7 @@ fn test_struct_init_and_field_access_in_vm() {
     perceus::PerceusPass::transform_module(&mut ir);
 
     let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
-    let mut vm = vm::VirtualMachine::new();
+    let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
     assert!(matches!(result, vm::Value::Int(42)));
@@ -295,9 +295,48 @@ fn test_operadores_aritmeticos_y_logicos() {
     perceus::PerceusPass::transform_module(&mut ir);
 
     let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
-    let mut vm = vm::VirtualMachine::new();
+    let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
     // Verifica que 10 + (5*2) = 20, 20 - (4/2) = 18, (18 >= 18 and 18 != 20) = true
     assert!(matches!(result, vm::Value::Int(18)));
+}
+
+#[test]
+fn test_llamadas_a_funciones_y_stack_frames() {
+    let source = r#"
+        fn sumar_y_multiplicar(a: Int, b: Int, factor: Int) -> Int {
+            let suma = a + b
+            return suma * factor
+        }
+
+        fn main() -> Int {
+            let x = 10
+            let y = 5
+            
+            // Llama a la función y el entorno de main() debe quedar intacto
+            let resultado = sumar_y_multiplicar(x, y, 2)
+            
+            if x == 10 and y == 5 {
+                return resultado
+            } else {
+                return 0 // Fallaría si las variables de main se sobrescribieran
+            }
+        }
+    "#;
+
+    let tokens = lexer::tokenize(source).expect("lex ok");
+    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+
+    let mut ir = lower::LoweringContext::new().lower_program(&program);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    
+    let mut vm = vm::VirtualMachine::new(&ir);
+    let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
+
+    // (10 + 5) * 2 = 30
+    assert!(matches!(result, vm::Value::Int(30)));
 }
