@@ -1,5 +1,6 @@
 Program ::= Decl*
-Decl ::= FnDecl | TaskDecl | StructDecl | TypeDecl
+Decl ::= ImportDecl | FnDecl | TaskDecl | StructDecl | TypeDecl
+ImportDecl ::= "import" StringLiteral
 TaskDecl ::= "task" Ident "(" ParamList ")" Block
 TypeDecl ::= "type" Ident "=" (SumType | TypeExpr) ("where" Expr)?
 SumType ::= Variant ("|" Variant)*

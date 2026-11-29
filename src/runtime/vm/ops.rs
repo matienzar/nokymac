@@ -1,7 +1,7 @@
 use super::Value;
 use crate::frontend::ast::{BinaryOp, UnaryOp};
 
-pub(super) fn eval_unary(op: &UnaryOp, val: Value) -> Result<Value, String> {
+pub(crate) fn eval_unary(op: &UnaryOp, val: Value) -> Result<Value, String> {
     match (op, val) {
         (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
         (UnaryOp::Neg, Value::Int(i)) => Ok(Value::Int(-i)),
@@ -10,7 +10,7 @@ pub(super) fn eval_unary(op: &UnaryOp, val: Value) -> Result<Value, String> {
     }
 }
 
-pub(super) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<Value, String> {
+pub(crate) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<Value, String> {
     match (op, l_val, r_val) {
         // Aritmética y relacionales sobre Int
         (BinaryOp::Add, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l + r)),

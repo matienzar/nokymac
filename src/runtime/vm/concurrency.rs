@@ -74,7 +74,7 @@ pub(super) fn capture_spawn_env(
     Ok(child_env)
 }
 
-fn collect_expr_vars(expr: &IrExpr, out: &mut HashMap<String, bool>) {
+pub(crate) fn collect_expr_vars(expr: &IrExpr, out: &mut HashMap<String, bool>) {
     match expr {
         IrExpr::Var(name) => {
             out.entry(name.clone()).or_insert(false);
@@ -162,7 +162,7 @@ fn collect_block_vars(stmts: &[IrStmt], out: &mut HashMap<String, bool>) {
 }
 
 /// Espera a todos los hilos de un bloque `sync` (concurrencia estructurada) sin dejar huérfanos.
-pub(super) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
+pub(crate) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
     let mut first_err: Option<String> = None;
     for handle in handles {
         match handle.join() {

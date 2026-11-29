@@ -1,0 +1,397 @@
+use super::opcodes::{CompiledFunction, CompiledModule, OpCode};
+use crate::ir::{IrExpr, IrFunction, IrModule, IrStmt};
+use crate::runtime::vm::concurrency::collect_expr_vars;
+use std::collections::HashMap;
+
+pub struct BytecodeCompiler;
+
+impl BytecodeCompiler {
+    /// Compila un `IrModule` (ya optimizado con Perceus) a un `CompiledModule` de bytecode plano.
+    pub fn compile_module(module: &IrModule) -> Result<CompiledModule, String> {
+        let mut functions = HashMap::with_capacity(module.functions.len());
+        let mut function_order = Vec::with_capacity(module.functions.len());
+
+        for func in &module.functions {
+            let compiled = Self::compile_function(func)?;
+            function_order.push(compiled.name.clone());
+            functions.insert(compiled.name.clone(), compiled);
+        }
+
+        Ok(CompiledModule {
+            functions,
+            function_order,
+        })
+    }
+
+    fn compile_function(func: &IrFunction) -> Result<CompiledFunction, String> {
+        let mut fc = FunctionCompiler::new();
+        fc.compile_block(&func.body, true)?;
+        if !matches!(fc.code.last(), Some(OpCode::Return)) {
+            fc.emit(OpCode::Return);
+        }
+
+        Ok(CompiledFunction {
+            name: func.name.clone(),
+            params: func.params.iter().map(|p| p.name.clone()).collect(),
+            is_task: func.is_task,
+            code: fc.code,
+        })
+    }
+}
+
+struct LoopContext {
+    continue_target: usize,
+    break_jumps: Vec<usize>,
+    match_depth: usize,
+    sync_depth: usize,
+}
+
+struct FunctionCompiler {
+    code: Vec<OpCode>,
+    loop_stack: Vec<LoopContext>,
+    match_depth: usize,
+    sync_depth: usize,
+}
+
+impl FunctionCompiler {
+    fn new() -> Self {
+        Self {
+            code: Vec::new(),
+            loop_stack: Vec::new(),
+            match_depth: 0,
+            sync_depth: 0,
+        }
+    }
+
+    fn emit(&mut self, op: OpCode) -> usize {
+        let idx = self.code.len();
+        self.code.push(op);
+        idx
+    }
+
+    fn patch_jump(&mut self, idx: usize, target: usize) {
+        match &mut self.code[idx] {
+            OpCode::Jump(t) | OpCode::JumpIfFalse(t) => *t = target,
+            OpCode::TryMatch { fail_jump, .. } => *fail_jump = target,
+            other => panic!("Intento de parchear instrucción sin salto: {:?}", other),
+        }
+    }
+
+    /// Compila un bloque de sentencias.
+    /// Si `keep_value` es `true`, deja exactamente 1 valor en la pila al finalizar el bloque.
+    /// Si `keep_value` es `false`, deja 0 valores netos en la pila.
+    fn compile_block(&mut self, stmts: &[IrStmt], keep_value: bool) -> Result<(), String> {
+        if stmts.is_empty() {
+            if keep_value {
+                self.emit(OpCode::PushUnit);
+            }
+            return Ok(());
+        }
+
+        let last_idx = stmts.len() - 1;
+        for (i, stmt) in stmts.iter().enumerate() {
+            let keep = keep_value && i == last_idx;
+            self.compile_stmt(stmt, keep)?;
+        }
+        Ok(())
+    }
+
+    fn compile_stmt(&mut self, stmt: &IrStmt, keep_value: bool) -> Result<(), String> {
+        match stmt {
+            IrStmt::Let { name, value } => {
+                self.compile_expr(value)?;
+                self.emit(OpCode::StoreLet(name.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Assign { target, value } => {
+                self.compile_expr(value)?;
+                self.emit(OpCode::StoreAssign(target.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::ListPush { target, value } => {
+                self.compile_expr(value)?;
+                self.emit(OpCode::ListPush(target.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::While { condition, body } => {
+                let loop_start = self.code.len();
+                self.compile_expr(condition)?;
+                let exit_jump = self.emit(OpCode::JumpIfFalse(0));
+
+                self.loop_stack.push(LoopContext {
+                    continue_target: loop_start,
+                    break_jumps: Vec::new(),
+                    match_depth: self.match_depth,
+                    sync_depth: self.sync_depth,
+                });
+
+                self.compile_block(body, false)?;
+                self.emit(OpCode::Jump(loop_start));
+
+                let after_loop = self.code.len();
+                self.patch_jump(exit_jump, after_loop);
+
+                if let Some(ctx) = self.loop_stack.pop() {
+                    for brk in ctx.break_jumps {
+                        self.patch_jump(brk, after_loop);
+                    }
+                }
+
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Break => {
+                let (unwind_match, unwind_sync) = {
+                    let ctx = self
+                        .loop_stack
+                        .last()
+                        .ok_or_else(|| "'break' fuera de un bucle al compilar bytecode".to_string())?;
+                    (
+                        self.match_depth.saturating_sub(ctx.match_depth),
+                        self.sync_depth.saturating_sub(ctx.sync_depth),
+                    )
+                };
+                for _ in 0..unwind_match {
+                    self.emit(OpCode::EndMatchArm);
+                }
+                for _ in 0..unwind_sync {
+                    self.emit(OpCode::ExitSync);
+                }
+                let jmp_idx = self.emit(OpCode::Jump(0));
+                if let Some(ctx) = self.loop_stack.last_mut() {
+                    ctx.break_jumps.push(jmp_idx);
+                }
+            }
+            IrStmt::Continue => {
+                let (target, unwind_match, unwind_sync) = {
+                    let ctx = self
+                        .loop_stack
+                        .last()
+                        .ok_or_else(|| "'continue' fuera de un bucle al compilar bytecode".to_string())?;
+                    (
+                        ctx.continue_target,
+                        self.match_depth.saturating_sub(ctx.match_depth),
+                        self.sync_depth.saturating_sub(ctx.sync_depth),
+                    )
+                };
+                for _ in 0..unwind_match {
+                    self.emit(OpCode::EndMatchArm);
+                }
+                for _ in 0..unwind_sync {
+                    self.emit(OpCode::ExitSync);
+                }
+                self.emit(OpCode::Jump(target));
+            }
+            IrStmt::Expr(expr) => {
+                self.compile_expr(expr)?;
+                if !keep_value {
+                    self.emit(OpCode::Pop);
+                }
+            }
+            IrStmt::Return(opt_expr) => {
+                match opt_expr {
+                    Some(expr) => self.compile_expr(expr)?,
+                    None => {
+                        self.emit(OpCode::PushUnit);
+                    }
+                }
+                for _ in 0..self.match_depth {
+                    self.emit(OpCode::EndMatchArm);
+                }
+                for _ in 0..self.sync_depth {
+                    self.emit(OpCode::ExitSync);
+                }
+                self.emit(OpCode::Return);
+            }
+            IrStmt::Dup(name) => {
+                self.emit(OpCode::Dup(name.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Drop(name) => {
+                self.emit(OpCode::Drop(name.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Assert { condition, message } => {
+                self.compile_expr(condition)?;
+                self.emit(OpCode::Assert(message.clone()));
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Spawn(expr) => {
+                let mut needed: HashMap<String, bool> = HashMap::new();
+                collect_expr_vars(expr, &mut needed);
+                let mut captures: Vec<(String, bool)> = needed.into_iter().collect();
+                captures.sort_by(|a, b| a.0.cmp(&b.0));
+
+                let mut child_compiler = FunctionCompiler::new();
+                child_compiler.compile_expr(expr)?;
+                child_compiler.emit(OpCode::Return);
+
+                self.emit(OpCode::Spawn {
+                    chunk: child_compiler.code,
+                    captures,
+                });
+                if keep_value {
+                    self.emit(OpCode::PushUnit);
+                }
+            }
+            IrStmt::Sync(inner) => {
+                self.emit(OpCode::EnterSync);
+                self.sync_depth += 1;
+                self.compile_block(inner, keep_value)?;
+                self.sync_depth -= 1;
+                self.emit(OpCode::ExitSync);
+            }
+        }
+        Ok(())
+    }
+
+    /// Compila una expresión dejando exactamente 1 valor en la cima de la pila.
+    fn compile_expr(&mut self, expr: &IrExpr) -> Result<(), String> {
+        match expr {
+            IrExpr::Literal(lit) => {
+                self.emit(OpCode::PushConst(lit.clone()));
+            }
+            IrExpr::Var(name) => {
+                self.emit(OpCode::LoadVar(name.clone()));
+            }
+            IrExpr::Move(name) => {
+                self.emit(OpCode::MoveVar(name.clone()));
+            }
+            IrExpr::FieldAccess { base, field } => {
+                self.compile_expr(base)?;
+                self.emit(OpCode::GetField(field.clone()));
+            }
+            IrExpr::Call { callee, args } => {
+                let func_name = match &**callee {
+                    IrExpr::Var(n) | IrExpr::Move(n) => n.clone(),
+                    _ => {
+                        return Err(
+                            "Solo soportamos llamadas directas en el compilador de bytecode".into(),
+                        )
+                    }
+                };
+                for arg in args {
+                    self.compile_expr(arg)?;
+                }
+                self.emit(OpCode::Call {
+                    name: func_name,
+                    arg_count: args.len(),
+                });
+            }
+            IrExpr::Unary { op, operand } => {
+                self.compile_expr(operand)?;
+                self.emit(OpCode::Unary(op.clone()));
+            }
+            IrExpr::Binary { op, left, right } => {
+                self.compile_expr(left)?;
+                self.compile_expr(right)?;
+                self.emit(OpCode::Binary(op.clone()));
+            }
+            IrExpr::StructInit { name, fields } => {
+                let mut field_names = Vec::with_capacity(fields.len());
+                for (field_name, field_expr) in fields {
+                    self.compile_expr(field_expr)?;
+                    field_names.push(field_name.clone());
+                }
+                self.emit(OpCode::MakeStruct {
+                    name: name.clone(),
+                    fields: field_names,
+                });
+            }
+            IrExpr::ListLiteral(elements) => {
+                for elem in elements {
+                    self.compile_expr(elem)?;
+                }
+                self.emit(OpCode::MakeList(elements.len()));
+            }
+            IrExpr::Index { base, index } => {
+                self.compile_expr(base)?;
+                self.compile_expr(index)?;
+                self.emit(OpCode::IndexGet);
+            }
+            IrExpr::EnumInit {
+                enum_name,
+                variant,
+                args,
+            } => {
+                for arg in args {
+                    self.compile_expr(arg)?;
+                }
+                self.emit(OpCode::MakeEnum {
+                    enum_name: enum_name.clone(),
+                    variant: variant.clone(),
+                    arg_count: args.len(),
+                });
+            }
+            IrExpr::Block(stmts) => {
+                self.compile_block(stmts, true)?;
+            }
+            IrExpr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.compile_expr(condition)?;
+                let jump_to_else = self.emit(OpCode::JumpIfFalse(0));
+                self.compile_block(then_branch, true)?;
+                let jump_to_end = self.emit(OpCode::Jump(0));
+
+                let else_start = self.code.len();
+                self.patch_jump(jump_to_else, else_start);
+
+                if let Some(else_b) = else_branch {
+                    self.compile_block(else_b, true)?;
+                } else {
+                    self.emit(OpCode::PushUnit);
+                }
+
+                let end_ip = self.code.len();
+                self.patch_jump(jump_to_end, end_ip);
+            }
+            IrExpr::Match { target, arms } => {
+                self.compile_expr(target)?;
+                let mut end_jumps = Vec::with_capacity(arms.len());
+
+                for arm in arms {
+                    let try_idx = self.emit(OpCode::TryMatch {
+                        pattern: arm.pattern.clone(),
+                        fail_jump: 0,
+                    });
+                    self.match_depth += 1;
+                    self.compile_block(&arm.body, true)?;
+                    self.match_depth -= 1;
+                    self.emit(OpCode::EndMatchArm);
+                    end_jumps.push(self.emit(OpCode::Jump(0)));
+
+                    let next_arm_ip = self.code.len();
+                    self.patch_jump(try_idx, next_arm_ip);
+                }
+
+                // Fallback si ninguna rama coincidió: sacamos target y lanzamos Trap
+                self.emit(OpCode::Pop);
+                self.emit(OpCode::Trap(
+                    "Ninguna rama del 'match' coincidió en tiempo de ejecución".into(),
+                ));
+
+                let end_ip = self.code.len();
+                for jmp in end_jumps {
+                    self.patch_jump(jmp, end_ip);
+                }
+            }
+        }
+        Ok(())
+    }
+}

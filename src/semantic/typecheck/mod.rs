@@ -154,6 +154,7 @@ impl TypeChecker {
                         );
                     }
                 },
+                TopLevelDecl::Import(_) => {}
             }
         }
 
@@ -240,6 +241,10 @@ impl TypeChecker {
             "channel",
             "send",
             "recv",
+            "print",
+            "to_string",
+            "to_int",
+            "to_float",
         ] {
             local_env.insert(
                 builtin.into(),

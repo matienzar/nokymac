@@ -42,6 +42,7 @@ impl LoweringContext {
 
         for decl in &prog.declarations {
             match &decl.node {
+                TopLevelDecl::Import(_) => {}
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
                 TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
                 TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),

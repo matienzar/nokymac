@@ -2,7 +2,7 @@ use super::Value;
 use crate::frontend::ast::Literal;
 use crate::ir::IrPattern;
 
-pub(super) fn match_pattern(
+pub(crate) fn match_pattern(
     pattern: &IrPattern,
     value: &Value,
 ) -> Option<Vec<(String, Value)>> {

@@ -1,7 +1,7 @@
-mod builtins;
-mod concurrency;
-mod match_eval;
-mod ops;
+pub(crate) mod builtins;
+pub(crate) mod concurrency;
+pub(crate) mod match_eval;
+pub(crate) mod ops;
 
 pub use concurrency::ChannelHandle;
 

@@ -3,6 +3,19 @@ use crate::frontend::ast::*;
 use crate::frontend::lexer::Token;
 
 impl Parser {
+    pub(super) fn parse_import_decl(&mut self) -> Result<String, ParseError> {
+        self.expect(Token::KwImport)?;
+        if let Some(Token::StringLit(path)) = self.peek_token() {
+            self.advance();
+            Ok(path)
+        } else {
+            Err(ParseError {
+                message: "Se esperaba una ruta de archivo entre comillas tras 'import' (ej. import \"utils.nk\")".into(),
+                span: self.current_span(),
+            })
+        }
+    }
+
     pub(super) fn parse_struct_decl(&mut self) -> Result<StructDecl, ParseError> {
         self.expect(Token::KwStruct)?;
         let name = self.expect_identifier()?;

@@ -1,0 +1,164 @@
+use crate::frontend::ast::{BinaryOp, Literal, UnaryOp};
+use crate::ir::IrPattern;
+use std::collections::HashMap;
+use std::fmt;
+
+/// Módulo compilado a bytecode listo para ejecutarse en `BytecodeVm`.
+#[derive(Debug, Clone)]
+pub struct CompiledModule {
+    pub functions: HashMap<String, CompiledFunction>,
+    pub function_order: Vec<String>,
+}
+
+/// Función o `task` compilada a una secuencia lineal de instrucciones de pila.
+#[derive(Debug, Clone)]
+pub struct CompiledFunction {
+    pub name: String,
+    pub params: Vec<String>,
+    pub is_task: bool,
+    pub code: Vec<OpCode>,
+}
+
+/// Conjunto de instrucciones de pila de la Nokyma Bytecode VM (v1.0).
+#[derive(Debug, Clone)]
+pub enum OpCode {
+    PushConst(Literal),
+    PushUnit,
+    Pop,
+
+    LoadVar(String),
+    MoveVar(String),
+    StoreLet(String),
+    StoreAssign(String),
+
+    Dup(String),
+    Drop(String),
+
+    Unary(UnaryOp),
+    Binary(BinaryOp),
+
+    MakeStruct {
+        name: String,
+        fields: Vec<String>,
+    },
+    GetField(String),
+    MakeList(usize),
+    ListPush(String),
+    IndexGet,
+    MakeEnum {
+        enum_name: String,
+        variant: String,
+        arg_count: usize,
+    },
+
+    Jump(usize),
+    JumpIfFalse(usize),
+    Return,
+
+    TryMatch {
+        pattern: IrPattern,
+        fail_jump: usize,
+    },
+    EndMatchArm,
+
+    Call {
+        name: String,
+        arg_count: usize,
+    },
+    Assert(String),
+
+    Spawn {
+        chunk: Vec<OpCode>,
+        captures: Vec<(String, bool)>,
+    },
+    EnterSync,
+    ExitSync,
+
+    Trap(String),
+}
+
+impl fmt::Display for OpCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OpCode::PushConst(lit) => write!(f, "PUSH_CONST {:?}", lit),
+            OpCode::PushUnit => write!(f, "PUSH_UNIT"),
+            OpCode::Pop => write!(f, "POP"),
+            OpCode::LoadVar(n) => write!(f, "LOAD_VAR {}", n),
+            OpCode::MoveVar(n) => write!(f, "MOVE_VAR {}", n),
+            OpCode::StoreLet(n) => write!(f, "STORE_LET {}", n),
+            OpCode::StoreAssign(n) => write!(f, "STORE_ASSIGN {}", n),
+            OpCode::Dup(n) => write!(f, "PERCEUS_DUP {}", n),
+            OpCode::Drop(n) => write!(f, "PERCEUS_DROP {}", n),
+            OpCode::Unary(op) => write!(f, "UNARY {:?}", op),
+            OpCode::Binary(op) => write!(f, "BINARY {:?}", op),
+            OpCode::MakeStruct { name, fields } => {
+                write!(f, "MAKE_STRUCT {} [{}]", name, fields.join(", "))
+            }
+            OpCode::GetField(field) => write!(f, "GET_FIELD .{}", field),
+            OpCode::MakeList(count) => write!(f, "MAKE_LIST {}", count),
+            OpCode::ListPush(target) => write!(f, "LIST_PUSH {}", target),
+            OpCode::IndexGet => write!(f, "INDEX_GET"),
+            OpCode::MakeEnum {
+                enum_name,
+                variant,
+                arg_count,
+            } => write!(f, "MAKE_ENUM {}::{}({})", enum_name, variant, arg_count),
+            OpCode::Jump(target) => write!(f, "JUMP {:04}", target),
+            OpCode::JumpIfFalse(target) => write!(f, "JUMP_IF_FALSE {:04}", target),
+            OpCode::Return => write!(f, "RETURN"),
+            OpCode::TryMatch { pattern, fail_jump } => {
+                write!(f, "TRY_MATCH {:?} -> fail {:04}", pattern, fail_jump)
+            }
+            OpCode::EndMatchArm => write!(f, "END_MATCH_ARM"),
+            OpCode::Call { name, arg_count } => write!(f, "CALL {}({})", name, arg_count),
+            OpCode::Assert(msg) => write!(f, "ASSERT {:?}", msg),
+            OpCode::Spawn { chunk, captures } => {
+                let cap_str: Vec<String> = captures
+                    .iter()
+                    .map(|(n, moved)| {
+                        if *moved {
+                            format!("move {}", n)
+                        } else {
+                            n.clone()
+                        }
+                    })
+                    .collect();
+                write!(
+                    f,
+                    "SPAWN [captures: {}] ({} ops)",
+                    cap_str.join(", "),
+                    chunk.len()
+                )
+            }
+            OpCode::EnterSync => write!(f, "ENTER_SYNC"),
+            OpCode::ExitSync => write!(f, "EXIT_SYNC"),
+            OpCode::Trap(msg) => write!(f, "TRAP {:?}", msg),
+        }
+    }
+}
+
+/// Desensambla un `CompiledModule` a un listado legible y determinista (útil para CLI `disasm` y agentes IA).
+pub fn disassemble(module: &CompiledModule) -> String {
+    let mut out = String::new();
+    for name in &module.function_order {
+        if let Some(func) = module.functions.get(name) {
+            let kind = if func.is_task { "task" } else { "fn" };
+            out.push_str(&format!(
+                "{} {}({}):\n",
+                kind,
+                func.name,
+                func.params.join(", ")
+            ));
+            for (ip, op) in func.code.iter().enumerate() {
+                out.push_str(&format!("  {:04}  {}\n", ip, op));
+                if let OpCode::Spawn { chunk, .. } = op {
+                    for (sub_ip, sub_op) in chunk.iter().enumerate() {
+                        out.push_str(&format!("        spawn:{:04}  {}\n", sub_ip, sub_op));
+                    }
+                }
+            }
+            out.push('\n');
+        }
+    }
+    out
+}

@@ -7,6 +7,7 @@ use logos::{Logos, Span};
 
 pub enum Token {
     // Palabras clave
+    #[token("import")] KwImport,
     #[token("type")] KwType,
     #[token("where")] KwWhere,
     #[token("struct")] KwStruct,

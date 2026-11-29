@@ -109,3 +109,22 @@ Además, el analizador lineal impide en tiempo de compilación:
 - Usar una variable `unique` tras ceder su propiedad (*use-after-move*) en una llamada, pipeline o `spawn`.
 - Pasar o devolver una variable `borrow` donde se exige propiedad `unique`.
 - Consumir dentro de un bucle `while` una variable `unique` declarada fuera del mismo.
+
+## 10. Módulos Multi-Archivo (`import`)
+Los proyectos pueden dividirse en múltiples archivos `.nk` usando rutas relativas explícitas. El cargador resuelve grafos en diamante sin duplicar declaraciones y aborta en caso de ciclos de importación:
+```nokyma
+import "math_utils.nk"
+
+fn main() -> Int {
+    return calcular_valor()
+}
+```
+
+## 11. Librería Estándar Mínima (`stdlib`)
+Funciones integradas disponibles en todo programa Nokyma (con tipado estático verificado en compilación):
+- `print(valor) -> Unit`: imprime la representación legible de cualquier valor por salida estándar.
+- `to_string(valor) -> String`: convierte cualquier valor (`Int`, `Float`, `Bool`, `String`, `List`, `Struct`, `Enum`, `Tensor`) a texto.
+- `to_int(valor) -> Int`: convierte `Int`, `Float` (truncado), `Bool` (`0`/`1`) o `String` numérico a `Int`.
+- `to_float(valor) -> Float`: convierte `Float`, `Int` o `String` numérico a `Float`.
+- `channel() -> Channel[T]`, `send(canal, valor) -> Unit`, `recv(canal) -> T`: primitivas de comunicación Share-Nothing entre hilos.
+

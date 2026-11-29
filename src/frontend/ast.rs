@@ -15,6 +15,7 @@ pub struct Program {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TopLevelDecl {
+    Import(String),
     Type(TypeDecl),
     Fn(FnDecl),
     Task(TaskDecl),

@@ -592,6 +592,97 @@ impl TypeChecker {
                         };
                     }
 
+                    // Stdlib mínima: print, to_string, to_int, to_float
+                    if func_name == "print" {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'print(valor)' espera 1 argumento, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let _ = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        return Ok(Self::simple_type("Unit"));
+                    }
+
+                    if func_name == "to_string" {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'to_string(valor)' espera 1 argumento, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let _ = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        return Ok(Self::simple_type("String"));
+                    }
+
+                    if func_name == "to_int" {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'to_int(valor)' espera 1 argumento, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let raw =
+                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        let resolved = self.resolve_base_type(&raw);
+                        match resolved {
+                            TypeExpr::Simple { ref name, .. }
+                                if matches!(name.as_str(), "Int" | "Float" | "Bool" | "String") =>
+                            {
+                                return Ok(Self::simple_type("Int"));
+                            }
+                            other => {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "'to_int' no soporta conversión desde {:?}",
+                                        other
+                                    ),
+                                    span: span.clone(),
+                                })
+                            }
+                        }
+                    }
+
+                    if func_name == "to_float" {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'to_float(valor)' espera 1 argumento, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let raw =
+                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        let resolved = self.resolve_base_type(&raw);
+                        match resolved {
+                            TypeExpr::Simple { ref name, .. }
+                                if matches!(name.as_str(), "Int" | "Float" | "String") =>
+                            {
+                                return Ok(Self::simple_type("Float"));
+                            }
+                            other => {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "'to_float' no soporta conversión desde {:?}",
+                                        other
+                                    ),
+                                    span: span.clone(),
+                                })
+                            }
+                        }
+                    }
+
                     if let Some(signature) = self.functions.get(func_name).cloned() {
                         if args.len() != signature.params.len() {
                             return Err(TypeError {

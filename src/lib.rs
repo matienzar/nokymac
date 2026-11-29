@@ -1,6 +1,9 @@
+pub mod diagnostics;
+
 pub mod frontend {
     pub mod ast;
     pub mod lexer;
+    pub mod loader;
     pub mod parser;
 }
 
@@ -11,5 +14,6 @@ pub mod semantic {
 pub mod ir;
 
 pub mod runtime {
+    pub mod bytecode;
     pub mod vm;
 }
