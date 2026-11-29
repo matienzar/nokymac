@@ -216,3 +216,26 @@ fn test_spawn_rejects_borrow_inside_struct_init() {
     let err = typecheck::TypeChecker::new().check_program(&program);
     assert!(err.is_err(), "spawn no puede capturar una variable borrow dentro de StructInit");
 }
+
+#[test]
+fn test_contrato_ensures_postcondicion() {
+    let valid_code = r#"
+        fn process(unique data: Tensor) -> unique Tensor
+            ensures result.length > 0
+        {
+            return data
+        }
+    "#;
+    let res = run_nokyma(valid_code, 50).expect("ensures válido debe pasar");
+    assert!(matches!(res, vm::Value::Tensor(50)));
+
+    let invalid_code = r#"
+        fn process(unique data: Tensor) -> unique Tensor
+            ensures result.length > 100
+        {
+            return data
+        }
+    "#;
+    let err = run_nokyma(invalid_code, 50).expect_err("ensures violado debe fallar");
+    assert!(err.contains("VIOLACIÓN DE CONTRATO"));
+}

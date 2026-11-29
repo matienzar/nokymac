@@ -33,16 +33,43 @@ impl LoweringContext {
 
         let mut ir_body = self.lower_block(&f.body);
 
-        for contract in &f.contracts {
-            match contract {
-                ContractClause::Requires(expr) => {
-                    let cond = self.lower_expr(expr);
-                    ir_body.insert(0, IrStmt::Assert {
-                        condition: cond,
-                        message: format!("Precondición 'requires' fallida al invocar '{}'", f.name)
-                    });
+        let ensures_exprs: Vec<IrExpr> = f.contracts.iter().filter_map(|c| match c {
+            ContractClause::Ensures(expr) => Some(self.lower_expr(expr)),
+            ContractClause::Requires(_) => None,
+        }).collect();
+
+        if !ensures_exprs.is_empty() {
+            let ret_expr = match ir_body.last() {
+                Some(IrStmt::Return(Some(e))) => {
+                    let cloned = e.clone();
+                    ir_body.pop();
+                    cloned
                 }
-                ContractClause::Ensures(_expr) => {}
+                _ => IrExpr::Literal(Literal::Int(0)),
+            };
+
+            ir_body.push(IrStmt::Let {
+                name: "result".into(),
+                value: ret_expr,
+            });
+
+            for cond in ensures_exprs {
+                ir_body.push(IrStmt::Assert {
+                    condition: cond,
+                    message: format!("Postcondición 'ensures' fallida al salir de '{}'", f.name),
+                });
+            }
+
+            ir_body.push(IrStmt::Return(Some(IrExpr::Var("result".into()))));
+        }
+
+        for contract in &f.contracts {
+            if let ContractClause::Requires(expr) = contract {
+                let cond = self.lower_expr(expr);
+                ir_body.insert(0, IrStmt::Assert {
+                    condition: cond,
+                    message: format!("Precondición 'requires' fallida al invocar '{}'", f.name),
+                });
             }
         }
 

@@ -37,6 +37,11 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas:
   * **Design by Contract (Runtime):** Evaluación estricta de aserciones. Si un agente de IA inyecta datos inválidos, la VM aborta la ejecución antes de corromper el estado.
   * Soporte de Built-ins y funciones nativas simuladas (ej. Tensores).
 
+## Contratos Design-by-Contract (`requires` y `ensures`)
+
+- **Precondiciones (`requires`):** Se inyectan como `IrStmt::Assert` al inicio del cuerpo de la función en `LoweringContext::lower_fn` y se evalúan en `VirtualMachine` antes de ejecutar el cuerpo.
+- **Postcondiciones (`ensures`):** Se ligan a `result` antes del retorno de la función y se validan mediante `IrStmt::Assert` antes de devolver el valor final; si fallan, la VM aborta con `VIOLACIÓN DE CONTRATO`.
+
 ## Testing y Validación
 
 Nokyma incluye una batería de tests de integración automatizada (`tests/integration.rs`) que garantiza la estabilidad de la arquitectura aislando la compilación y ejecución de cada caso.
