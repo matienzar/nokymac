@@ -33,13 +33,15 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas y modul
   * Análisis de *Live Variables* (Backward Analysis) con cálculo de **punto fijo para bucles `while`** (incluyendo `break`/`continue`), aislamiento de enlaces de patrones en `match` y evaluación inversa derecha-izquierda.
   * Emisión completa de **`Dup`** (lecturas compartidas no finales), **`Drop`** (variables muertas, ramas no tomadas en `if` para rollback automático y parámetros propios sin uso) y **`Move`** (último uso in-place).
 * **Fase 4: Type Checker & Concurrencia (`src/semantic/typecheck/`) (Completada ✅)**
-  * Modularizado en `mod.rs` (programa/contratos/tipos refinados), `stmt.rs` (bloques/mutabilidad/bucles), `expr.rs` (inferencia estricta), `linearity.rs` (propiedad lineal y *use-after-move*), `match_check.rs` (patrones y exhaustividad) y `captures.rs` (Share-Nothing).
-  * **Linealidad Estricta (`unique` / `borrow`):** Detección estática de *use-after-move* tras llamadas consumidoras, pipelines y `spawn`; bloqueo de promoción `borrow → unique` y consumo de `unique` externos dentro de `while`.
+  * Modularizado en `mod.rs` (programa/contratos/tasks/tipos refinados), `stmt.rs` (bloques/mutabilidad/bucles), `expr.rs` (inferencia estricta y canales), `linearity.rs` (propiedad lineal y *use-after-move*), `match_check.rs` (patrones y exhaustividad) y `captures.rs` (Share-Nothing).
+  * **Linealidad Estricta (`unique` / `borrow`):** Detección estática de *use-after-move* tras llamadas consumidoras, pipelines, `spawn` y `send(ch, val)`; bloqueo de promoción `borrow → unique` y consumo de `unique` externos dentro de `while`.
+  * **Concurrencia Share-Nothing Estática:** Validación de `task` (prohíbe parámetros `borrow`), tipado estricto de `Channel[T]` (`channel()`, `send`, `recv`) y bloqueo de referencias `borrow` en `spawn` y `send`.
   * **Control de Inmutabilidad Estricta**: Bloqueo en tiempo de compilación de reasignaciones y llamadas a `.push()` sobre variables/listas sin `mut`.
   * **Pattern Matching Exhaustivo**: Verificación estática de cobertura total sobre tipos suma, `Bool` y comodín `_` para tipos infinitos.
   * **Validación Estática de Contratos y Tipos Refinados**: Chequeo de tipos en `requires`, `ensures` (`result`) y predicados `where` (`value`).
 * **Fase 5: Backend de Ejecución (`src/runtime/vm/`) (Completada ✅)**
-  * Modularizado en `mod.rs` (ejecución, `BlockFlow` y métricas observables `MemoryStats`), `ops.rs` (`Int`, `Float`, `String`, `Bool`), `match_eval.rs` (patrones con restauración de *shadowing*) y `builtins.rs` (funciones nativas).
+  * Modularizado en `mod.rs` (ejecución, `BlockFlow` y `MemoryStats`), `concurrency.rs` (`ChannelHandle` sobre `mpsc`, captura aislada por hilo y barrera estructurada `sync`), `ops.rs` (`Int`, `Float`, `String`, `Bool`), `match_eval.rs` (patrones con restauración de *shadowing*) y `builtins.rs` (funciones nativas y canales).
+  * **Concurrencia Real Share-Nothing:** `spawn` ejecuta en hilos reales (`std::thread`) con entornos totalmente aislados; `sync` actúa como barrera de concurrencia estructurada esperando a todos los hilos hijos y propagando errores o violaciones de contrato.
   * Ejecución observable de las primitivas de Perceus (`Dup`, `Drop`, `Move` in-place).
   * **Control de flujo y datos completos**: Bucles `while`/`break`/`continue`, `if`/`else if`/`else`, `match` sobre ADTs y literales, listas dinámicas y propagación segura de `return`.
   * **Design by Contract (Runtime):** Evaluación estricta de aserciones (`requires`, `ensures` y refinamientos de tipo).
@@ -53,7 +55,7 @@ El pipeline de `nokymac` está diseñado en fases estrictamente aisladas y modul
 
 ## Testing y Validación
 
-Nokyma incluye baterías de tests de integración organizadas por hito (`tests/integration.rs`, `tests/hito4_core_and_contracts.rs`, `tests/hito5_lists_adts_match.rs` y `tests/hito6_linearity_perceus_refinements.rs`):
+Nokyma incluye baterías de tests de integración organizadas por hito (`tests/integration.rs`, `tests/hito4_core_and_contracts.rs`, `tests/hito5_lists_adts_match.rs`, `tests/hito6_linearity_perceus_refinements.rs` y `tests/hito7_concurrency_channels.rs`):
 
 ```bash
 cargo test
@@ -69,4 +71,5 @@ cargo run -- check demo/hello_world.nk
 cargo run -- run demo/loop_and_contracts.nk
 cargo run -- run demo/result_and_lists.nk
 cargo run -- run demo/linearity_and_refinements.nk
+cargo run -- run demo/concurrent_pipeline.nk
 ```

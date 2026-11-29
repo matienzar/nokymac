@@ -1,7 +1,24 @@
+use super::concurrency::ChannelHandle;
 use super::Value;
 
 pub(super) fn call_builtin(func_name: &str, eval_args: &[Value]) -> Result<Value, String> {
     match func_name {
+        "channel" => Ok(Value::Channel(ChannelHandle::new())),
+        "send" => {
+            if let (Some(Value::Channel(ch)), Some(val)) = (eval_args.first(), eval_args.get(1)) {
+                ch.send(val.clone())?;
+                Ok(Value::Unit)
+            } else {
+                Err("send espera (Channel[T], T)".into())
+            }
+        }
+        "recv" => {
+            if let Some(Value::Channel(ch)) = eval_args.first() {
+                ch.recv()
+            } else {
+                Err("recv espera un Channel[T]".into())
+            }
+        }
         "calculate_metrics" => {
             println!("  [VM-NATIVE] calculate_metrics() ejecutado en background.");
             Ok(Value::Unit)

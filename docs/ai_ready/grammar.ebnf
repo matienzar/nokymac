@@ -1,5 +1,6 @@
 Program ::= Decl*
-Decl ::= FnDecl | StructDecl | TypeDecl
+Decl ::= FnDecl | TaskDecl | StructDecl | TypeDecl
+TaskDecl ::= "task" Ident "(" ParamList ")" Block
 TypeDecl ::= "type" Ident "=" (SumType | TypeExpr) ("where" Expr)?
 SumType ::= Variant ("|" Variant)*
 Variant ::= Ident ("(" TypeExpr ("," TypeExpr)* ")")?
@@ -28,4 +29,4 @@ PathExpr ::= Ident "::" Ident ("(" ArgList ")")?
 PipelineExpr ::= CallExpr ("|>" CallExpr)*
 CallExpr ::= Ident "(" ArgList ")" | Ident
 ArgList ::= (Expr ("," Expr)*)?
-TypeExpr ::= Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?
+TypeExpr ::= "Channel" "[" TypeExpr "]" | Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?

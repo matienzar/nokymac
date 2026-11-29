@@ -62,10 +62,21 @@ fn clamp(x: Int) -> Int
 }
 ```
 
-## 7. Concurrencia Share-Nothing
-Se lanza un nuevo hilo/fibra con la palabra clave `spawn`. El compilador verificará que el hilo no capture ninguna variable marcada como `borrow`.
+## 7. Concurrencia Share-Nothing (`task`, `Channel[T]`, `spawn`, `sync`)
+Las unidades concurrentes se declaran con `task` (no aceptan parámetros `borrow`) y se ejecutan en hilos reales aislados con `spawn`. El bloque `sync { ... }` garantiza **concurrencia estructurada**: espera a que todos los hilos lanzados dentro finalicen y propaga cualquier error o violación de contrato. La comunicación entre hilos se realiza exclusivamente mediante canales tipados `Channel[T]` (`channel()`, `send(ch, val)`, `recv(ch)`):
 ```nokyma
-spawn auditoria_log |> enviar_evento
+task duplicador(entrada: Channel[Int], salida: Channel[Int]) {
+    let v = recv(entrada)
+    send(salida, v * 2)
+}
+
+let ch_in: Channel[Int] = channel()
+let ch_out: Channel[Int] = channel()
+sync {
+    spawn duplicador(ch_in, ch_out)
+    send(ch_in, 21)
+}
+let res = recv(ch_out) // 42
 ```
 
 ## 8. Colecciones (`List[T]`), Tipos Suma (ADTs) y `match` Exhaustivo

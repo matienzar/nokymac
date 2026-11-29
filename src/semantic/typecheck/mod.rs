@@ -94,26 +94,11 @@ impl TypeChecker {
     }
 
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
-        // Pasada 1: Registrar todas las firmas de funciones, structs, tipos suma y tipos refinados
+        // Pasada 1: Registrar todas las firmas de funciones, tasks, structs, tipos suma y tipos refinados
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
-                    let params = f
-                        .params
-                        .iter()
-                        .map(|p| {
-                            let mut ty = p.type_expr.clone();
-                            if let Some(qual) = &p.qualifier {
-                                if let TypeExpr::Simple {
-                                    ref mut qualifier, ..
-                                } = ty
-                                {
-                                    *qualifier = Some(qual.clone());
-                                }
-                            }
-                            ty
-                        })
-                        .collect();
+                    let params = Self::collect_param_types(&f.params);
                     let return_type = f
                         .return_type
                         .clone()
@@ -121,6 +106,36 @@ impl TypeChecker {
 
                     self.functions
                         .insert(f.name.clone(), FnSignature { params, return_type });
+                }
+                TopLevelDecl::Task(t) => {
+                    for p in &t.params {
+                        let is_borrow = matches!(p.qualifier, Some(LinearQualifier::Borrow))
+                            || matches!(
+                                p.type_expr,
+                                TypeExpr::Simple {
+                                    qualifier: Some(LinearQualifier::Borrow),
+                                    ..
+                                }
+                            );
+                        if is_borrow {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Concurrencia Share-Nothing violada: la task '{}' no puede recibir el parámetro prestado (borrow) '{}'.",
+                                    t.name, p.name
+                                ),
+                                span: decl.span.clone(),
+                            });
+                        }
+                    }
+
+                    let params = Self::collect_param_types(&t.params);
+                    self.functions.insert(
+                        t.name.clone(),
+                        FnSignature {
+                            params,
+                            return_type: Self::simple_type("Unit"),
+                        },
+                    );
                 }
                 TopLevelDecl::Struct(s) => {
                     self.structs.insert(s.name.clone(), s.fields.clone());
@@ -139,7 +154,6 @@ impl TypeChecker {
                         );
                     }
                 },
-                _ => {}
             }
         }
 
@@ -163,20 +177,40 @@ impl TypeChecker {
             }
         }
 
-        // Pasada 2b: Chequear contratos y cuerpo de las funciones
+        // Pasada 2b: Chequear contratos y cuerpo de funciones y tasks
         for decl in &prog.declarations {
-            if let TopLevelDecl::Fn(f) = &decl.node {
-                self.check_fn(f, &decl.span)?;
+            match &decl.node {
+                TopLevelDecl::Fn(f) => self.check_fn(f, &decl.span)?,
+                TopLevelDecl::Task(t) => self.check_task(t)?,
+                _ => {}
             }
         }
 
         Ok(())
     }
 
-    fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
+    fn collect_param_types(params: &[Param]) -> Vec<TypeExpr> {
+        params
+            .iter()
+            .map(|p| {
+                let mut ty = p.type_expr.clone();
+                if let Some(qual) = &p.qualifier {
+                    if let TypeExpr::Simple {
+                        ref mut qualifier, ..
+                    } = ty
+                    {
+                        *qualifier = Some(qual.clone());
+                    }
+                }
+                ty
+            })
+            .collect()
+    }
+
+    fn build_base_env(params: &[Param]) -> HashMap<String, VarBinding> {
         let mut local_env: HashMap<String, VarBinding> = HashMap::new();
 
-        for param in &f.params {
+        for param in params {
             let mut ty = param.type_expr.clone();
 
             if let Some(qual) = &param.qualifier {
@@ -198,42 +232,48 @@ impl TypeChecker {
             );
         }
 
+        let fn_ty = Self::simple_type("Fn");
+        for builtin in [
+            "normalize",
+            "compute",
+            "calculate_metrics",
+            "channel",
+            "send",
+            "recv",
+        ] {
+            local_env.insert(
+                builtin.into(),
+                VarBinding {
+                    ty: fn_ty.clone(),
+                    mutable: false,
+                    moved: false,
+                },
+            );
+        }
+
+        local_env
+    }
+
+    fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
+        let mut local_env = Self::build_base_env(&f.params);
+
         let expected_ret = f
             .return_type
             .clone()
             .unwrap_or_else(|| Self::simple_type("Unit"));
-
-        let fn_ty = Self::simple_type("Fn");
-        local_env.insert(
-            "normalize".into(),
-            VarBinding {
-                ty: fn_ty.clone(),
-                mutable: false,
-                moved: false,
-            },
-        );
-        local_env.insert(
-            "compute".into(),
-            VarBinding {
-                ty: fn_ty.clone(),
-                mutable: false,
-                moved: false,
-            },
-        );
-        local_env.insert(
-            "calculate_metrics".into(),
-            VarBinding {
-                ty: fn_ty,
-                mutable: false,
-                moved: false,
-            },
-        );
 
         // Validar estáticamente los contratos Design-by-Contract (requires / ensures)
         self.check_contracts(f, &local_env, &expected_ret, fn_span)?;
 
         self.check_block(&f.body, &mut local_env, &expected_ret, 0)?;
 
+        Ok(())
+    }
+
+    fn check_task(&self, t: &TaskDecl) -> Result<(), TypeError> {
+        let mut local_env = Self::build_base_env(&t.params);
+        let unit_ty = Self::simple_type("Unit");
+        self.check_block(&t.body, &mut local_env, &unit_ty, 0)?;
         Ok(())
     }
 
@@ -282,6 +322,12 @@ impl TypeChecker {
     ) -> Result<(), TypeError> {
         let resolved_exp = self.resolve_base_type(expected);
         let resolved_act = self.resolve_base_type(actual);
+
+        if let (TypeExpr::Channel(exp_inner), TypeExpr::Channel(act_inner)) =
+            (&resolved_exp, &resolved_act)
+        {
+            return self.expect_type(exp_inner, act_inner, span);
+        }
 
         if let (
             TypeExpr::Simple {

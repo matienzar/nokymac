@@ -1,0 +1,186 @@
+use super::{MemoryStats, Value};
+use crate::ir::{IrExpr, IrStmt};
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+
+/// Canal Share-Nothing tipado y thread-safe (multi-productor, consumidor sincronizado).
+#[derive(Clone)]
+pub struct ChannelHandle {
+    tx: mpsc::Sender<Value>,
+    rx: Arc<Mutex<mpsc::Receiver<Value>>>,
+}
+
+impl ChannelHandle {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            tx,
+            rx: Arc::new(Mutex::new(rx)),
+        }
+    }
+
+    pub fn send(&self, val: Value) -> Result<(), String> {
+        self.tx
+            .send(val)
+            .map_err(|_| "Error en Channel: el receptor fue cerrado antes de enviar".into())
+    }
+
+    pub fn recv(&self) -> Result<Value, String> {
+        let guard = self
+            .rx
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        guard
+            .recv()
+            .map_err(|_| "Error en Channel: todos los emisores fueron cerrados sin mensajes".into())
+    }
+}
+
+impl fmt::Debug for ChannelHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Channel(<open>)")
+    }
+}
+
+/// Extrae únicamente las variables capturadas por una expresión `spawn` desde el entorno padre,
+/// moviendo las variables marcadas como `Move` y clonando los handles `Var` para total aislamiento.
+pub(super) fn capture_spawn_env(
+    expr: &IrExpr,
+    parent_env: &mut HashMap<String, Value>,
+    stats: &mut MemoryStats,
+) -> Result<HashMap<String, Value>, String> {
+    let mut needed: HashMap<String, bool> = HashMap::new();
+    collect_expr_vars(expr, &mut needed);
+
+    let mut child_env = HashMap::with_capacity(needed.len());
+    for (name, is_moved) in needed {
+        if is_moved {
+            let val = parent_env
+                .remove(&name)
+                .ok_or_else(|| format!("Variable vacía al mover a hilo (spawn): {}", name))?;
+            stats.moves += 1;
+            child_env.insert(name, val);
+        } else {
+            let val = parent_env
+                .get(&name)
+                .cloned()
+                .ok_or_else(|| format!("Variable no encontrada al capturar para spawn: {}", name))?;
+            child_env.insert(name, val);
+        }
+    }
+
+    Ok(child_env)
+}
+
+fn collect_expr_vars(expr: &IrExpr, out: &mut HashMap<String, bool>) {
+    match expr {
+        IrExpr::Var(name) => {
+            out.entry(name.clone()).or_insert(false);
+        }
+        IrExpr::Move(name) => {
+            out.insert(name.clone(), true);
+        }
+        IrExpr::Call { callee, args } => {
+            if !matches!(&**callee, IrExpr::Var(_) | IrExpr::Move(_)) {
+                collect_expr_vars(callee, out);
+            }
+            for a in args {
+                collect_expr_vars(a, out);
+            }
+        }
+        IrExpr::FieldAccess { base, .. } => collect_expr_vars(base, out),
+        IrExpr::Binary { left, right, .. } => {
+            collect_expr_vars(left, out);
+            collect_expr_vars(right, out);
+        }
+        IrExpr::Unary { operand, .. } => collect_expr_vars(operand, out),
+        IrExpr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                collect_expr_vars(v, out);
+            }
+        }
+        IrExpr::ListLiteral(elems) => {
+            for e in elems {
+                collect_expr_vars(e, out);
+            }
+        }
+        IrExpr::Index { base, index } => {
+            collect_expr_vars(base, out);
+            collect_expr_vars(index, out);
+        }
+        IrExpr::EnumInit { args, .. } => {
+            for a in args {
+                collect_expr_vars(a, out);
+            }
+        }
+        IrExpr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            collect_expr_vars(condition, out);
+            collect_block_vars(then_branch, out);
+            if let Some(eb) = else_branch {
+                collect_block_vars(eb, out);
+            }
+        }
+        IrExpr::Block(stmts) => collect_block_vars(stmts, out),
+        IrExpr::Match { target, arms } => {
+            collect_expr_vars(target, out);
+            for arm in arms {
+                collect_block_vars(&arm.body, out);
+            }
+        }
+        IrExpr::Literal(_) => {}
+    }
+}
+
+fn collect_block_vars(stmts: &[IrStmt], out: &mut HashMap<String, bool>) {
+    for stmt in stmts {
+        match stmt {
+            IrStmt::Let { value, .. }
+            | IrStmt::Assign { value, .. }
+            | IrStmt::ListPush { value, .. }
+            | IrStmt::Expr(value)
+            | IrStmt::Spawn(value) => collect_expr_vars(value, out),
+            IrStmt::Return(Some(e)) => collect_expr_vars(e, out),
+            IrStmt::Assert { condition, .. } => collect_expr_vars(condition, out),
+            IrStmt::While { condition, body } => {
+                collect_expr_vars(condition, out);
+                collect_block_vars(body, out);
+            }
+            IrStmt::Sync(inner) => collect_block_vars(inner, out),
+            IrStmt::Return(None)
+            | IrStmt::Break
+            | IrStmt::Continue
+            | IrStmt::Dup(_)
+            | IrStmt::Drop(_) => {}
+        }
+    }
+}
+
+/// Espera a todos los hilos de un bloque `sync` (concurrencia estructurada) sin dejar huérfanos.
+pub(super) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
+    let mut first_err: Option<String> = None;
+    for handle in handles {
+        match handle.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+            Err(_) => {
+                if first_err.is_none() {
+                    first_err = Some("Pánico inesperado en hilo concurrente (spawn)".into());
+                }
+            }
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}

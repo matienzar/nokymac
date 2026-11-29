@@ -1,10 +1,15 @@
 mod builtins;
+mod concurrency;
 mod match_eval;
 mod ops;
+
+pub use concurrency::ChannelHandle;
 
 use crate::frontend::ast::Literal;
 use crate::ir::*;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
 
 #[derive(Debug, Clone)]
 pub enum Value {
@@ -14,6 +19,7 @@ pub enum Value {
     String(String),
     Tensor(i64),
     List(Vec<Value>),
+    Channel(ChannelHandle),
     Enum {
         enum_name: String,
         variant: String,
@@ -49,13 +55,15 @@ pub struct MemoryStats {
     pub dups: usize,
     pub drops: usize,
     pub moves: usize,
+    pub spawns: usize,
     pub dropped_vars: Vec<String>,
     pub duped_vars: Vec<String>,
 }
 
 pub struct VirtualMachine {
     env: HashMap<String, Value>,
-    functions: HashMap<String, IrFunction>,
+    functions: Arc<HashMap<String, IrFunction>>,
+    sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
     stats: MemoryStats,
 }
 
@@ -67,7 +75,20 @@ impl VirtualMachine {
         }
         Self {
             env: HashMap::new(),
+            functions: Arc::new(functions),
+            sync_stack: Vec::new(),
+            stats: MemoryStats::default(),
+        }
+    }
+
+    fn new_for_thread(
+        functions: Arc<HashMap<String, IrFunction>>,
+        env: HashMap<String, Value>,
+    ) -> Self {
+        Self {
+            env,
             functions,
+            sync_stack: vec![Vec::new()],
             stats: MemoryStats::default(),
         }
     }
@@ -78,14 +99,24 @@ impl VirtualMachine {
 
     pub fn execute_function(&mut self, func: &IrFunction, args: Vec<Value>) -> Result<Value, String> {
         self.env.clear();
+        self.sync_stack.clear();
+        self.sync_stack.push(Vec::new());
         self.stats = MemoryStats::default();
+
         for (i, param) in func.params.iter().enumerate() {
             if let Some(val) = args.get(i) {
                 self.env.insert(param.name.clone(), val.clone());
             }
         }
 
-        match self.execute_block(&func.body)? {
+        let exec_res = self.execute_block(&func.body);
+        let root_handles = self.sync_stack.pop().unwrap_or_default();
+        let join_res = concurrency::join_all(root_handles);
+
+        let flow = exec_res?;
+        join_res?;
+
+        match flow {
             BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
             BlockFlow::Break => Err("'break' fuera de un bucle en tiempo de ejecución".into()),
             BlockFlow::Continue => Err("'continue' fuera de un bucle en tiempo de ejecución".into()),
@@ -158,14 +189,42 @@ impl VirtualMachine {
                     return Ok(BlockFlow::Return(ret_val));
                 }
                 IrStmt::Spawn(expr) => {
-                    println!("  [VM-THREAD] Lanzando fibra concurrente aislada...");
-                    let _ = eval_val!(self, expr);
+                    println!("  [VM-THREAD] Lanzando hilo concurrente Share-Nothing...");
+                    let child_env =
+                        concurrency::capture_spawn_env(expr, &mut self.env, &mut self.stats)?;
+                    let functions = Arc::clone(&self.functions);
+                    let expr_clone = expr.clone();
+                    self.stats.spawns += 1;
+
+                    let handle = thread::spawn(move || {
+                        let mut child_vm = VirtualMachine::new_for_thread(functions, child_env);
+                        let res = child_vm.eval_expr(&expr_clone).map(|_| ());
+                        let nested_handles = child_vm.sync_stack.pop().unwrap_or_default();
+                        let join_res = concurrency::join_all(nested_handles);
+                        res?;
+                        join_res
+                    });
+
+                    if let Some(current_scope) = self.sync_stack.last_mut() {
+                        current_scope.push(handle);
+                    } else {
+                        self.sync_stack.push(vec![handle]);
+                    }
                     last_val = Value::Unit;
                 }
-                IrStmt::Sync(inner) => match self.execute_block(inner)? {
-                    BlockFlow::Next(v) => last_val = v,
-                    other => return Ok(other),
-                },
+                IrStmt::Sync(inner) => {
+                    self.sync_stack.push(Vec::new());
+                    let block_res = self.execute_block(inner);
+                    let handles = self.sync_stack.pop().unwrap_or_default();
+                    let join_res = concurrency::join_all(handles);
+
+                    let flow = block_res?;
+                    join_res?;
+                    match flow {
+                        BlockFlow::Next(v) => last_val = v,
+                        other => return Ok(other),
+                    }
+                }
                 IrStmt::Assert { condition, message } => {
                     println!("  [VM-CONTRACT] Evaluando contrato...");
                     let val = eval_val!(self, condition);

@@ -508,6 +508,90 @@ impl TypeChecker {
                 }
 
                 if let Expr::Variable(func_name) = &**callee {
+                    // Primitivas nativas de canales Share-Nothing: channel(), send(ch, val), recv(ch)
+                    if func_name == "channel" {
+                        if !args.is_empty() {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'channel()' no espera argumentos, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        return Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown"))));
+                    }
+
+                    if func_name == "send" {
+                        if args.len() != 2 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'send(canal, valor)' espera 2 argumentos, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let raw_ch =
+                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        let ch_ty = self.resolve_base_type(&raw_ch);
+                        let elem_ty = match ch_ty {
+                            TypeExpr::Channel(inner) => *inner,
+                            other => {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "El primer argumento de 'send' debe ser Channel[T], encontrado {:?}",
+                                        other
+                                    ),
+                                    span: span.clone(),
+                                })
+                            }
+                        };
+
+                        let val_ty =
+                            self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
+                        if matches!(
+                            val_ty,
+                            TypeExpr::Simple {
+                                qualifier: Some(LinearQualifier::Borrow),
+                                ..
+                            }
+                        ) {
+                            return Err(TypeError {
+                                message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de un Channel.".into(),
+                                span: span.clone(),
+                            });
+                        }
+                        self.expect_type(&elem_ty, &val_ty, span)?;
+                        self.consume_expr_if_unique(&args[1], env, span)?;
+                        return Ok(Self::simple_type("Unit"));
+                    }
+
+                    if func_name == "recv" {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "'recv(canal)' espera 1 argumento, se pasaron {}",
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let raw_ch =
+                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+                        let ch_ty = self.resolve_base_type(&raw_ch);
+                        return match ch_ty {
+                            TypeExpr::Channel(inner) => Ok(*inner),
+                            other => Err(TypeError {
+                                message: format!(
+                                    "'recv' espera un Channel[T], encontrado {:?}",
+                                    other
+                                ),
+                                span: span.clone(),
+                            }),
+                        };
+                    }
+
                     if let Some(signature) = self.functions.get(func_name).cloned() {
                         if args.len() != signature.params.len() {
                             return Err(TypeError {
