@@ -83,3 +83,18 @@ let salida = match res {
     Err(_) => 0,
 }
 ```
+
+## 9. Tipos Refinados (`where`) y Linealidad Estricta
+Los tipos pueden refinarse con predicados booleanos sobre `value` que el compilador valida estáticamente y verifica en tiempo de ejecución en parámetros, retornos, declaraciones `let` tipadas y reasignaciones:
+```nokyma
+type PositiveInt = Int where value > 0
+type NonEmptyString = String where value.length > 0
+
+fn doble(n: PositiveInt) -> PositiveInt {
+    return n * 2
+}
+```
+Además, el analizador lineal impide en tiempo de compilación:
+- Usar una variable `unique` tras ceder su propiedad (*use-after-move*) en una llamada, pipeline o `spawn`.
+- Pasar o devolver una variable `borrow` donde se exige propiedad `unique`.
+- Consumir dentro de un bucle `while` una variable `unique` declarada fuera del mismo.

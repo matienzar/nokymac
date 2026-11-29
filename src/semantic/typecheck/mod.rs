@@ -3,6 +3,7 @@
 
 mod captures;
 mod expr;
+mod linearity;
 mod match_check;
 mod stmt;
 
@@ -16,10 +17,11 @@ pub struct TypeError {
 }
 
 pub struct TypeChecker {
-    // Tabla de símbolos global (Funciones, Structs y Tipos Suma/ADTs)
+    // Tabla de símbolos global (Funciones, Structs, Tipos Suma y Tipos Refinados)
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,
     pub(super) enums: HashMap<String, Vec<Variant>>,
+    pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
 }
 
 #[derive(Clone)]
@@ -29,9 +31,16 @@ pub(super) struct FnSignature {
 }
 
 #[derive(Clone)]
+pub(super) struct RefinedTypeInfo {
+    pub(super) base_type: TypeExpr,
+    pub(super) refinement: Option<Expr>,
+}
+
+#[derive(Clone)]
 pub(super) struct VarBinding {
     pub(super) ty: TypeExpr,
     pub(super) mutable: bool,
+    pub(super) moved: bool,
 }
 
 impl TypeChecker {
@@ -40,6 +49,7 @@ impl TypeChecker {
             functions: HashMap::new(),
             structs: HashMap::new(),
             enums: HashMap::new(),
+            refined_types: HashMap::new(),
         }
     }
 
@@ -51,12 +61,59 @@ impl TypeChecker {
         }
     }
 
+    /// Resuelve alias o tipos refinados hacia su tipo base subyacente preservando calificadores lineales.
+    pub(super) fn resolve_base_type(&self, ty: &TypeExpr) -> TypeExpr {
+        let mut current = ty.clone();
+        let mut depth = 0;
+        while depth < 16 {
+            if let TypeExpr::Simple {
+                qualifier, name, ..
+            } = &current
+            {
+                if let Some(info) = self.refined_types.get(name) {
+                    let mut next = info.base_type.clone();
+                    if let (
+                        Some(q),
+                        TypeExpr::Simple {
+                            qualifier: next_q, ..
+                        },
+                    ) = (qualifier, &mut next)
+                    {
+                        if next_q.is_none() {
+                            *next_q = Some(q.clone());
+                        }
+                    }
+                    current = next;
+                    depth += 1;
+                    continue;
+                }
+            }
+            break;
+        }
+        current
+    }
+
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
-        // Pasada 1: Registrar todas las firmas de funciones, structs y tipos suma (ADTs)
+        // Pasada 1: Registrar todas las firmas de funciones, structs, tipos suma y tipos refinados
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
-                    let params = f.params.iter().map(|p| p.type_expr.clone()).collect();
+                    let params = f
+                        .params
+                        .iter()
+                        .map(|p| {
+                            let mut ty = p.type_expr.clone();
+                            if let Some(qual) = &p.qualifier {
+                                if let TypeExpr::Simple {
+                                    ref mut qualifier, ..
+                                } = ty
+                                {
+                                    *qualifier = Some(qual.clone());
+                                }
+                            }
+                            ty
+                        })
+                        .collect();
                     let return_type = f
                         .return_type
                         .clone()
@@ -68,16 +125,45 @@ impl TypeChecker {
                 TopLevelDecl::Struct(s) => {
                     self.structs.insert(s.name.clone(), s.fields.clone());
                 }
-                TopLevelDecl::Type(t) => {
-                    if let TypeExpr::Sum(variants) = &t.type_expr {
+                TopLevelDecl::Type(t) => match &t.type_expr {
+                    TypeExpr::Sum(variants) => {
                         self.enums.insert(t.name.clone(), variants.clone());
                     }
-                }
+                    other => {
+                        self.refined_types.insert(
+                            t.name.clone(),
+                            RefinedTypeInfo {
+                                base_type: other.clone(),
+                                refinement: t.refinement.clone(),
+                            },
+                        );
+                    }
+                },
                 _ => {}
             }
         }
 
-        // Pasada 2: Chequear contratos y cuerpo de las funciones
+        // Pasada 2a: Validar predicados `where` de tipos refinados
+        for decl in &prog.declarations {
+            if let TopLevelDecl::Type(t) = &decl.node {
+                if let Some(ref pred) = t.refinement {
+                    let mut ref_env = HashMap::new();
+                    ref_env.insert(
+                        "value".into(),
+                        VarBinding {
+                            ty: t.type_expr.clone(),
+                            mutable: false,
+                            moved: false,
+                        },
+                    );
+                    let bool_ty = Self::simple_type("Bool");
+                    let pred_ty = self.infer_expr(pred, &mut ref_env, &bool_ty, 0, &decl.span)?;
+                    self.expect_type(&bool_ty, &pred_ty, &decl.span)?;
+                }
+            }
+        }
+
+        // Pasada 2b: Chequear contratos y cuerpo de las funciones
         for decl in &prog.declarations {
             if let TopLevelDecl::Fn(f) = &decl.node {
                 self.check_fn(f, &decl.span)?;
@@ -102,7 +188,14 @@ impl TypeChecker {
                 }
             }
 
-            local_env.insert(param.name.clone(), VarBinding { ty, mutable: false });
+            local_env.insert(
+                param.name.clone(),
+                VarBinding {
+                    ty,
+                    mutable: false,
+                    moved: false,
+                },
+            );
         }
 
         let expected_ret = f
@@ -116,6 +209,7 @@ impl TypeChecker {
             VarBinding {
                 ty: fn_ty.clone(),
                 mutable: false,
+                moved: false,
             },
         );
         local_env.insert(
@@ -123,6 +217,7 @@ impl TypeChecker {
             VarBinding {
                 ty: fn_ty.clone(),
                 mutable: false,
+                moved: false,
             },
         );
         local_env.insert(
@@ -130,6 +225,7 @@ impl TypeChecker {
             VarBinding {
                 ty: fn_ty,
                 mutable: false,
+                moved: false,
             },
         );
 
@@ -153,7 +249,9 @@ impl TypeChecker {
         for contract in &f.contracts {
             match contract {
                 ContractClause::Requires(expr) => {
-                    let cond_ty = self.infer_expr(expr, param_env, expected_ret, 0, fn_span)?;
+                    let mut req_env = param_env.clone();
+                    let cond_ty =
+                        self.infer_expr(expr, &mut req_env, expected_ret, 0, fn_span)?;
                     self.expect_type(&bool_type, &cond_ty, fn_span)?;
                 }
                 ContractClause::Ensures(expr) => {
@@ -163,9 +261,11 @@ impl TypeChecker {
                         VarBinding {
                             ty: expected_ret.clone(),
                             mutable: false,
+                            moved: false,
                         },
                     );
-                    let cond_ty = self.infer_expr(expr, &ensures_env, expected_ret, 0, fn_span)?;
+                    let cond_ty =
+                        self.infer_expr(expr, &mut ensures_env, expected_ret, 0, fn_span)?;
                     self.expect_type(&bool_type, &cond_ty, fn_span)?;
                 }
             }
@@ -180,21 +280,33 @@ impl TypeChecker {
         actual: &TypeExpr,
         span: &Span,
     ) -> Result<(), TypeError> {
-        // Ignoramos la validación de calificadores (Borrow/Unique) temporalmente
-        // si el nombre base del tipo y sus genéricos coinciden.
+        let resolved_exp = self.resolve_base_type(expected);
+        let resolved_act = self.resolve_base_type(actual);
+
         if let (
             TypeExpr::Simple {
+                qualifier: exp_qual,
                 name: exp_name,
                 generics: exp_gen,
-                ..
             },
             TypeExpr::Simple {
+                qualifier: act_qual,
                 name: act_name,
                 generics: act_gen,
-                ..
             },
-        ) = (expected, actual)
+        ) = (&resolved_exp, &resolved_act)
         {
+            // Regla lineal estricta: una referencia prestada ('borrow') jamás puede
+            // promocionarse a propiedad exclusiva ('unique').
+            if matches!(exp_qual, Some(LinearQualifier::Unique))
+                && matches!(act_qual, Some(LinearQualifier::Borrow))
+            {
+                return Err(TypeError {
+                    message: "Error de linealidad: no se puede usar una referencia prestada ('borrow') donde se exige propiedad exclusiva ('unique').".into(),
+                    span: span.clone(),
+                });
+            }
+
             if act_name == "Unknown" || exp_name == "Unknown" {
                 return Ok(());
             }
@@ -206,7 +318,7 @@ impl TypeChecker {
             }
         }
 
-        if expected != actual {
+        if resolved_exp != resolved_act {
             return Err(TypeError {
                 message: format!(
                     "Incompatibilidad de tipos. Esperado: {:?}, Encontrado: {:?}",

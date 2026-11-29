@@ -33,6 +33,7 @@ impl TypeChecker {
                         VarBinding {
                             ty: bound_type,
                             mutable: *mutable,
+                            moved: false,
                         },
                     );
                     last_type = Self::simple_type("Unit");
@@ -56,6 +57,9 @@ impl TypeChecker {
                     let val_type =
                         self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
                     self.expect_type(&binding.ty, &val_type, &stmt.span)?;
+                    if let Some(entry) = env.get_mut(target) {
+                        entry.moved = false;
+                    }
                     last_type = Self::simple_type("Unit");
                 }
                 Statement::While { condition, body } => {
@@ -65,6 +69,7 @@ impl TypeChecker {
 
                     let mut loop_env = env.clone();
                     self.check_block(body, &mut loop_env, fn_return_type, loop_depth + 1)?;
+                    Self::check_loop_moves(env, &loop_env, &stmt.span)?;
                     last_type = Self::simple_type("Unit");
                 }
                 Statement::Break => {
@@ -88,7 +93,11 @@ impl TypeChecker {
                 Statement::Return(opt_expr) => {
                     let actual_ret = match opt_expr {
                         Some(expr) => {
-                            self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?
+                            let ty = self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
+                            if Self::is_unique_type(fn_return_type) {
+                                self.consume_expr_if_unique(expr, env, &stmt.span)?;
+                            }
+                            ty
                         }
                         None => Self::simple_type("Unit"),
                     };
@@ -97,12 +106,14 @@ impl TypeChecker {
                 }
                 Statement::Spawn(expr) => {
                     self.verify_spawn_captures(expr, env, &stmt.span)?;
+                    self.consume_spawn_captures(expr, env, &stmt.span)?;
                     last_type = Self::simple_type("Unit");
                 }
                 Statement::Sync(inner_block) => {
                     let mut sync_env = env.clone();
                     last_type =
                         self.check_block(inner_block, &mut sync_env, fn_return_type, loop_depth)?;
+                    Self::merge_branch_moves(env, &[(&sync_env, Self::block_diverges(inner_block))]);
                 }
                 Statement::Expr(expr) => {
                     last_type =

@@ -44,9 +44,19 @@ macro_rules! eval_val {
     };
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct MemoryStats {
+    pub dups: usize,
+    pub drops: usize,
+    pub moves: usize,
+    pub dropped_vars: Vec<String>,
+    pub duped_vars: Vec<String>,
+}
+
 pub struct VirtualMachine {
     env: HashMap<String, Value>,
     functions: HashMap<String, IrFunction>,
+    stats: MemoryStats,
 }
 
 impl VirtualMachine {
@@ -58,11 +68,17 @@ impl VirtualMachine {
         Self {
             env: HashMap::new(),
             functions,
+            stats: MemoryStats::default(),
         }
+    }
+
+    pub fn memory_stats(&self) -> &MemoryStats {
+        &self.stats
     }
 
     pub fn execute_function(&mut self, func: &IrFunction, args: Vec<Value>) -> Result<Value, String> {
         self.env.clear();
+        self.stats = MemoryStats::default();
         for (i, param) in func.params.iter().enumerate() {
             if let Some(val) = args.get(i) {
                 self.env.insert(param.name.clone(), val.clone());
@@ -124,10 +140,14 @@ impl VirtualMachine {
                 IrStmt::Drop(name) => {
                     println!("  [VM-MEM] Liberando memoria (Drop): {}", name);
                     self.env.remove(name);
+                    self.stats.drops += 1;
+                    self.stats.dropped_vars.push(name.clone());
                     last_val = Value::Unit;
                 }
                 IrStmt::Dup(name) => {
                     println!("  [VM-MEM] Incrementando ref (Dup): {}", name);
+                    self.stats.dups += 1;
+                    self.stats.duped_vars.push(name.clone());
                     last_val = Value::Unit;
                 }
                 IrStmt::Return(opt_expr) => {
@@ -181,6 +201,7 @@ impl VirtualMachine {
             }
             IrExpr::Move(name) => {
                 println!("  [VM-MEM] Movimiento destructivo (Move in-place): {}", name);
+                self.stats.moves += 1;
                 let val = self
                     .env
                     .remove(name)

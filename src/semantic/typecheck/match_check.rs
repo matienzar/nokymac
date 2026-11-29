@@ -7,7 +7,7 @@ impl TypeChecker {
         &self,
         target: &Expr,
         arms: &[MatchArm],
-        env: &HashMap<String, VarBinding>,
+        env: &mut HashMap<String, VarBinding>,
         fn_return_type: &TypeExpr,
         loop_depth: usize,
         span: &Span,
@@ -19,7 +19,8 @@ impl TypeChecker {
             });
         }
 
-        let target_ty = self.infer_expr(target, env, fn_return_type, loop_depth, span)?;
+        let raw_target_ty = self.infer_expr(target, env, fn_return_type, loop_depth, span)?;
+        let target_ty = self.resolve_base_type(&raw_target_ty);
         let target_name = match &target_ty {
             TypeExpr::Simple { name, .. } => name.clone(),
             _ => "Complex".into(),
@@ -31,6 +32,7 @@ impl TypeChecker {
         let mut seen_false = false;
 
         let mut expected_arm_ty: Option<TypeExpr> = None;
+        let mut branch_states: Vec<(HashMap<String, VarBinding>, bool)> = Vec::new();
 
         for arm in arms {
             let mut arm_env = env.clone();
@@ -53,7 +55,7 @@ impl TypeChecker {
                 }
                 other => {
                     let ty =
-                        self.infer_expr(other, &arm_env, fn_return_type, loop_depth, span)?;
+                        self.infer_expr(other, &mut arm_env, fn_return_type, loop_depth, span)?;
                     (ty, false)
                 }
             };
@@ -65,7 +67,15 @@ impl TypeChecker {
                     expected_arm_ty = Some(arm_ty);
                 }
             }
+
+            branch_states.push((arm_env, arm_diverges));
         }
+
+        let branch_refs: Vec<(&HashMap<String, VarBinding>, bool)> = branch_states
+            .iter()
+            .map(|(e, d)| (e, *d))
+            .collect();
+        Self::merge_branch_moves(env, &branch_refs);
 
         // Validación de exhaustividad
         if !has_catch_all {
@@ -176,6 +186,7 @@ impl TypeChecker {
                     VarBinding {
                         ty: expected_ty.clone(),
                         mutable: false,
+                        moved: false,
                     },
                 );
                 if is_top_level {

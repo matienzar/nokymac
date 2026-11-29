@@ -1,0 +1,396 @@
+mod contracts;
+
+use crate::frontend::ast::*;
+use crate::ir::*;
+use std::collections::{HashMap, HashSet};
+
+pub struct LoweringContext {
+    unit_variants: HashSet<String>,
+    refined_predicates: HashMap<String, IrExpr>,
+    var_refinements: HashMap<String, String>,
+}
+
+impl LoweringContext {
+    pub fn new() -> Self {
+        Self {
+            unit_variants: HashSet::new(),
+            refined_predicates: HashMap::new(),
+            var_refinements: HashMap::new(),
+        }
+    }
+
+    pub fn lower_program(&mut self, prog: &Program) -> IrModule {
+        // Pre-pasada: recolectar variantes unitarias y predicados de tipos refinados
+        for decl in &prog.declarations {
+            if let TopLevelDecl::Type(t) = &decl.node {
+                if let TypeExpr::Sum(variants) = &t.type_expr {
+                    for v in variants {
+                        if v.parameters.is_empty() {
+                            self.unit_variants.insert(v.name.clone());
+                        }
+                    }
+                }
+                if let Some(ref pred) = t.refinement {
+                    let lowered_pred = self.lower_expr(pred);
+                    self.refined_predicates.insert(t.name.clone(), lowered_pred);
+                }
+            }
+        }
+
+        let mut functions = Vec::new();
+        let mut types = Vec::new();
+
+        for decl in &prog.declarations {
+            match &decl.node {
+                TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
+                TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
+                TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),
+                TopLevelDecl::Struct(_s) => {}
+            }
+        }
+
+        IrModule { functions, types }
+    }
+
+    fn refinement_for_type(&self, ty: &TypeExpr) -> Option<(String, IrExpr)> {
+        if let TypeExpr::Simple { name, .. } = ty {
+            self.refined_predicates
+                .get(name)
+                .map(|pred| (name.clone(), pred.clone()))
+        } else {
+            None
+        }
+    }
+
+    fn lower_fn(&mut self, f: &FnDecl, is_task: bool) -> IrFunction {
+        self.var_refinements.clear();
+
+        let params = f
+            .params
+            .iter()
+            .map(|p| IrParam {
+                name: p.name.clone(),
+                ty: IrType::Named("Unknown".into()),
+                qualifier: p.qualifier.clone(),
+            })
+            .collect();
+
+        // Registrar parámetros que usan tipos refinados
+        let mut param_refinement_asserts = Vec::new();
+        for p in &f.params {
+            if let Some((type_name, pred)) = self.refinement_for_type(&p.type_expr) {
+                self.var_refinements.insert(p.name.clone(), type_name.clone());
+                let cond = contracts::substitute_var(&pred, "value", &IrExpr::Var(p.name.clone()));
+                param_refinement_asserts.push(IrStmt::Assert {
+                    condition: cond,
+                    message: format!(
+                        "Refinamiento de tipo '{}' violado en parámetro '{}' al invocar '{}'",
+                        type_name, p.name, f.name
+                    ),
+                });
+            }
+        }
+
+        let mut ir_body = self.lower_block(&f.body);
+
+        // Construir lista de postcondiciones: cláusulas `ensures` + refinamiento del tipo de retorno
+        let mut ensures_checks: Vec<(IrExpr, String)> = f
+            .contracts
+            .iter()
+            .filter_map(|c| match c {
+                ContractClause::Ensures(expr) => Some((
+                    self.lower_expr(expr),
+                    format!("Postcondición 'ensures' fallida al salir de '{}'", f.name),
+                )),
+                ContractClause::Requires(_) => None,
+            })
+            .collect();
+
+        if let Some(ref ret_ty) = f.return_type {
+            if let Some((type_name, pred)) = self.refinement_for_type(ret_ty) {
+                let cond = contracts::substitute_var(&pred, "value", &IrExpr::Var("result".into()));
+                ensures_checks.push((
+                    cond,
+                    format!(
+                        "Refinamiento de tipo de retorno '{}' violado al salir de '{}'",
+                        type_name, f.name
+                    ),
+                ));
+            }
+        }
+
+        if !ensures_checks.is_empty() {
+            ir_body = contracts::inject_ensures_block(ir_body, &ensures_checks);
+
+            if !matches!(ir_body.last(), Some(IrStmt::Return(_))) {
+                let trailing = match ir_body.last() {
+                    Some(IrStmt::Expr(_)) => match ir_body.pop() {
+                        Some(IrStmt::Expr(e)) => Some(e),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                ir_body.extend(contracts::wrap_return_with_ensures(trailing, &ensures_checks));
+            }
+        }
+
+        // Precondiciones: `requires` + refinamientos de parámetros al inicio del cuerpo
+        let mut preamble = param_refinement_asserts;
+        for contract in &f.contracts {
+            if let ContractClause::Requires(expr) = contract {
+                let cond = self.lower_expr(expr);
+                preamble.push(IrStmt::Assert {
+                    condition: cond,
+                    message: format!("Precondición 'requires' fallida al invocar '{}'", f.name),
+                });
+            }
+        }
+        if !preamble.is_empty() {
+            preamble.extend(ir_body);
+            ir_body = preamble;
+        }
+
+        IrFunction {
+            name: f.name.clone(),
+            params,
+            return_type: IrType::Unit,
+            is_task,
+            body: ir_body,
+        }
+    }
+
+    fn lower_task(&mut self, t: &TaskDecl) -> IrFunction {
+        self.var_refinements.clear();
+        let params = t
+            .params
+            .iter()
+            .map(|p| IrParam {
+                name: p.name.clone(),
+                ty: IrType::Named("Unknown".into()),
+                qualifier: p.qualifier.clone(),
+            })
+            .collect();
+
+        IrFunction {
+            name: t.name.clone(),
+            params,
+            return_type: IrType::Unit,
+            is_task: true,
+            body: self.lower_block(&t.body),
+        }
+    }
+
+    fn lower_type_decl(&mut self, t: &TypeDecl) -> IrTypeDef {
+        IrTypeDef {
+            name: t.name.clone(),
+            base_type: IrType::Named("Unknown".into()),
+            refinement: t.refinement.as_ref().map(|r| self.lower_expr(r)),
+        }
+    }
+
+    fn lower_block(&mut self, block: &Block) -> Vec<IrStmt> {
+        let mut out = Vec::new();
+        for s in &block.statements {
+            self.lower_statement_into(&s.node, &mut out);
+        }
+        out
+    }
+
+    fn lower_statement_into(&mut self, stmt: &Statement, out: &mut Vec<IrStmt>) {
+        match stmt {
+            Statement::Let {
+                name,
+                type_expr,
+                value,
+                ..
+            } => {
+                let lowered_val = self.lower_expr(value);
+                out.push(IrStmt::Let {
+                    name: name.clone(),
+                    value: lowered_val,
+                });
+
+                if let Some(ty) = type_expr {
+                    if let Some((type_name, pred)) = self.refinement_for_type(ty) {
+                        self.var_refinements.insert(name.clone(), type_name.clone());
+                        let cond =
+                            contracts::substitute_var(&pred, "value", &IrExpr::Var(name.clone()));
+                        out.push(IrStmt::Assert {
+                            condition: cond,
+                            message: format!(
+                                "Refinamiento de tipo '{}' violado en variable '{}'",
+                                type_name, name
+                            ),
+                        });
+                    } else {
+                        self.var_refinements.remove(name);
+                    }
+                } else {
+                    self.var_refinements.remove(name);
+                }
+            }
+            Statement::Assignment { target, value } => {
+                let lowered_val = self.lower_expr(value);
+                out.push(IrStmt::Assign {
+                    target: target.clone(),
+                    value: lowered_val,
+                });
+
+                if let Some(type_name) = self.var_refinements.get(target).cloned() {
+                    if let Some(pred) = self.refined_predicates.get(&type_name).cloned() {
+                        let cond =
+                            contracts::substitute_var(&pred, "value", &IrExpr::Var(target.clone()));
+                        out.push(IrStmt::Assert {
+                            condition: cond,
+                            message: format!(
+                                "Refinamiento de tipo '{}' violado al reasignar '{}'",
+                                type_name, target
+                            ),
+                        });
+                    }
+                }
+            }
+            Statement::While { condition, body } => out.push(IrStmt::While {
+                condition: self.lower_expr(condition),
+                body: self.lower_block(body),
+            }),
+            Statement::Break => out.push(IrStmt::Break),
+            Statement::Continue => out.push(IrStmt::Continue),
+            Statement::Expr(Expr::Call { callee, args }) => {
+                if let Expr::FieldAccess { base, field } = &**callee {
+                    if field == "push" && args.len() == 1 {
+                        if let Expr::Variable(target) = &**base {
+                            out.push(IrStmt::ListPush {
+                                target: target.clone(),
+                                value: self.lower_expr(&args[0]),
+                            });
+                            return;
+                        }
+                    }
+                }
+                out.push(IrStmt::Expr(self.lower_expr(&Expr::Call {
+                    callee: callee.clone(),
+                    args: args.clone(),
+                })));
+            }
+            Statement::Expr(e) => out.push(IrStmt::Expr(self.lower_expr(e))),
+            Statement::Sync(b) => out.push(IrStmt::Sync(self.lower_block(b))),
+            Statement::Return(opt_e) => {
+                out.push(IrStmt::Return(opt_e.as_ref().map(|e| self.lower_expr(e))))
+            }
+            Statement::Spawn(e) => out.push(IrStmt::Spawn(self.lower_expr(e))),
+        }
+    }
+
+    fn lower_pattern(&self, pattern: &Pattern) -> IrPattern {
+        match pattern {
+            Pattern::Wildcard => IrPattern::Wildcard,
+            Pattern::Literal(lit) => IrPattern::Literal(lit.clone()),
+            Pattern::Variable(name) => {
+                if self.unit_variants.contains(name) {
+                    IrPattern::Variant {
+                        variant: name.clone(),
+                        subpatterns: vec![],
+                    }
+                } else {
+                    IrPattern::Variable(name.clone())
+                }
+            }
+            Pattern::Variant {
+                name, subpatterns, ..
+            } => IrPattern::Variant {
+                variant: name.clone(),
+                subpatterns: subpatterns.iter().map(|p| self.lower_pattern(p)).collect(),
+            },
+        }
+    }
+
+    pub fn lower_expr(&mut self, expr: &Expr) -> IrExpr {
+        match expr {
+            Expr::Literal(lit) => IrExpr::Literal(lit.clone()),
+            Expr::Variable(var) => IrExpr::Var(var.clone()),
+            Expr::FieldAccess { base, field } => IrExpr::FieldAccess {
+                base: Box::new(self.lower_expr(base)),
+                field: field.clone(),
+            },
+            Expr::Call { callee, args } => IrExpr::Call {
+                callee: Box::new(self.lower_expr(callee)),
+                args: args.iter().map(|a| self.lower_expr(a)).collect(),
+            },
+            Expr::Pipeline { left, right } => {
+                let lower_left = self.lower_expr(left);
+                match self.lower_expr(right) {
+                    IrExpr::Call { callee, mut args } => {
+                        args.insert(0, lower_left);
+                        IrExpr::Call { callee, args }
+                    }
+                    other => IrExpr::Call {
+                        callee: Box::new(other),
+                        args: vec![lower_left],
+                    },
+                }
+            }
+            Expr::Binary { op, left, right } => IrExpr::Binary {
+                op: op.clone(),
+                left: Box::new(self.lower_expr(left)),
+                right: Box::new(self.lower_expr(right)),
+            },
+            Expr::Unary { op, operand } => IrExpr::Unary {
+                op: op.clone(),
+                operand: Box::new(self.lower_expr(operand)),
+            },
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => IrExpr::If {
+                condition: Box::new(self.lower_expr(condition)),
+                then_branch: self.lower_block(then_branch),
+                else_branch: else_branch.as_ref().map(|b| self.lower_block(b)),
+            },
+            Expr::StructInit { name, fields } => IrExpr::StructInit {
+                name: name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.lower_expr(v)))
+                    .collect(),
+            },
+            Expr::ListLiteral(elements) => {
+                IrExpr::ListLiteral(elements.iter().map(|e| self.lower_expr(e)).collect())
+            }
+            Expr::Index { base, index } => IrExpr::Index {
+                base: Box::new(self.lower_expr(base)),
+                index: Box::new(self.lower_expr(index)),
+            },
+            Expr::Path {
+                type_name,
+                member,
+                args,
+            } => IrExpr::EnumInit {
+                enum_name: type_name.clone(),
+                variant: member.clone(),
+                args: args
+                    .as_ref()
+                    .map(|a| a.iter().map(|e| self.lower_expr(e)).collect())
+                    .unwrap_or_default(),
+            },
+            Expr::Block(b) => IrExpr::Block(self.lower_block(b)),
+            Expr::Match { target, arms } => IrExpr::Match {
+                target: Box::new(self.lower_expr(target)),
+                arms: arms
+                    .iter()
+                    .map(|arm| {
+                        let body = match &arm.body {
+                            Expr::Block(b) => self.lower_block(b),
+                            other => vec![IrStmt::Expr(self.lower_expr(other))],
+                        };
+                        IrMatchArm {
+                            pattern: self.lower_pattern(&arm.pattern),
+                            body,
+                        }
+                    })
+                    .collect(),
+            },
+        }
+    }
+}

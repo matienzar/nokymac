@@ -6,7 +6,7 @@ impl TypeChecker {
     pub(super) fn infer_expr(
         &self,
         expr: &Expr,
-        env: &HashMap<String, VarBinding>,
+        env: &mut HashMap<String, VarBinding>,
         fn_return_type: &TypeExpr,
         loop_depth: usize,
         span: &Span,
@@ -17,13 +17,27 @@ impl TypeChecker {
             Expr::Literal(Literal::Bool(_)) => Ok(Self::simple_type("Bool")),
             Expr::Literal(Literal::String(_)) => Ok(Self::simple_type("String")),
 
-            Expr::Variable(name) => env.get(name).map(|b| b.ty.clone()).ok_or_else(|| TypeError {
-                message: format!("Variable no declarada: '{}'", name),
-                span: span.clone(),
-            }),
+            Expr::Variable(name) => {
+                let binding = env.get(name).ok_or_else(|| TypeError {
+                    message: format!("Variable no declarada: '{}'", name),
+                    span: span.clone(),
+                })?;
+                if binding.moved {
+                    return Err(TypeError {
+                        message: format!(
+                            "Error de linealidad (use-after-move): la variable '{}' ya fue consumida y no puede volver a usarse.",
+                            name
+                        ),
+                        span: span.clone(),
+                    });
+                }
+                Ok(binding.ty.clone())
+            }
 
             Expr::FieldAccess { base, field } => {
-                let base_type = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let raw_base_type =
+                    self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let base_type = self.resolve_base_type(&raw_base_type);
                 match base_type {
                     TypeExpr::Simple {
                         name: struct_name, ..
@@ -88,21 +102,23 @@ impl TypeChecker {
             }
 
             Expr::Index { base, index } => {
-                let base_ty = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let raw_base = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let base_ty = self.resolve_base_type(&raw_base);
                 let index_ty = self.infer_expr(index, env, fn_return_type, loop_depth, span)?;
                 self.expect_type(&Self::simple_type("Int"), &index_ty, span)?;
 
                 match base_ty {
                     TypeExpr::Simple {
                         name, generics, ..
-                    } if name == "List" => {
-                        Ok(generics
-                            .into_iter()
-                            .next()
-                            .unwrap_or_else(|| Self::simple_type("Unknown")))
-                    }
+                    } if name == "List" => Ok(generics
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| Self::simple_type("Unknown"))),
                     other => Err(TypeError {
-                        message: format!("Solo se puede indexar sobre List[T], encontrado {:?}", other),
+                        message: format!(
+                            "Solo se puede indexar sobre List[T], encontrado {:?}",
+                            other
+                        ),
                         span: span.clone(),
                     }),
                 }
@@ -148,6 +164,9 @@ impl TypeChecker {
                     let arg_ty =
                         self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
                     self.expect_type(expected_ty, &arg_ty, span)?;
+                    if Self::is_unique_type(expected_ty) {
+                        self.consume_expr_if_unique(arg_expr, env, span)?;
+                    }
                 }
 
                 Ok(Self::simple_type(type_name))
@@ -155,7 +174,9 @@ impl TypeChecker {
 
             Expr::Block(block) => {
                 let mut block_env = env.clone();
-                self.check_block(block, &mut block_env, fn_return_type, loop_depth)
+                let ty = self.check_block(block, &mut block_env, fn_return_type, loop_depth)?;
+                Self::merge_branch_moves(env, &[(&block_env, Self::block_diverges(block))]);
+                Ok(ty)
             }
 
             Expr::Match { target, arms } => {
@@ -174,18 +195,19 @@ impl TypeChecker {
                 let mut then_env = env.clone();
                 let then_type =
                     self.check_block(then_branch, &mut then_env, fn_return_type, loop_depth)?;
+                let then_div = Self::block_diverges(then_branch);
 
                 if let Some(else_b) = else_branch {
                     let mut else_env = env.clone();
                     let else_type =
                         self.check_block(else_b, &mut else_env, fn_return_type, loop_depth)?;
-
-                    let then_div = Self::block_diverges(then_branch);
                     let else_div = Self::block_diverges(else_b);
 
                     if !then_div && !else_div {
                         self.expect_type(&then_type, &else_type, span)?;
                     }
+
+                    Self::merge_branch_moves(env, &[(&then_env, then_div), (&else_env, else_div)]);
 
                     if then_div && !else_div {
                         Ok(else_type)
@@ -193,12 +215,15 @@ impl TypeChecker {
                         Ok(then_type)
                     }
                 } else {
+                    Self::merge_branch_moves(env, &[(&then_env, then_div)]);
                     Ok(Self::simple_type("Unit"))
                 }
             }
 
             Expr::Unary { op, operand } => {
-                let op_type = self.infer_expr(operand, env, fn_return_type, loop_depth, span)?;
+                let raw_op_type =
+                    self.infer_expr(operand, env, fn_return_type, loop_depth, span)?;
+                let op_type = self.resolve_base_type(&raw_op_type);
                 match op {
                     UnaryOp::Not => {
                         let bool_type = Self::simple_type("Bool");
@@ -221,8 +246,10 @@ impl TypeChecker {
             }
 
             Expr::Binary { op, left, right } => {
-                let left_type = self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                let right_type = self.infer_expr(right, env, fn_return_type, loop_depth, span)?;
+                let raw_left = self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
+                let raw_right = self.infer_expr(right, env, fn_return_type, loop_depth, span)?;
+                let left_type = self.resolve_base_type(&raw_left);
+                let right_type = self.resolve_base_type(&raw_right);
                 self.expect_type(&left_type, &right_type, span)?;
 
                 let type_name = match &left_type {
@@ -328,6 +355,9 @@ impl TypeChecker {
                     let actual_field_type =
                         self.infer_expr(field_expr, env, fn_return_type, loop_depth, span)?;
                     self.expect_type(&expected_field.type_expr, &actual_field_type, span)?;
+                    if Self::is_unique_type(&expected_field.type_expr) {
+                        self.consume_expr_if_unique(field_expr, env, span)?;
+                    }
                     seen_fields.insert(field_name.clone(), true);
                 }
 
@@ -346,11 +376,69 @@ impl TypeChecker {
                 Ok(Self::simple_type(name))
             }
 
-            Expr::Pipeline { left: _, right: _ } => Ok(TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Unique),
-                name: "Tensor".into(),
-                generics: vec![],
-            }),
+            Expr::Pipeline { left, right } => {
+                let left_ty = self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
+
+                if let Expr::Call { callee, args } = &**right {
+                    if let Expr::Variable(func_name) = &**callee {
+                        // Función de usuario invocada mediante pipeline `a |> f(b)` => `f(a, b)`
+                        if let Some(signature) = self.functions.get(func_name).cloned() {
+                            if args.len() + 1 != signature.params.len() {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "La función '{}' espera {} argumentos, pero el pipeline pasó {}",
+                                        func_name,
+                                        signature.params.len(),
+                                        args.len() + 1
+                                    ),
+                                    span: span.clone(),
+                                });
+                            }
+                            self.expect_type(&signature.params[0], &left_ty, span)?;
+                            if Self::is_unique_type(&signature.params[0]) {
+                                self.consume_expr_if_unique(left, env, span)?;
+                            }
+                            for (arg_expr, expected_type) in
+                                args.iter().zip(signature.params.iter().skip(1))
+                            {
+                                let arg_type = self.infer_expr(
+                                    arg_expr,
+                                    env,
+                                    fn_return_type,
+                                    loop_depth,
+                                    span,
+                                )?;
+                                self.expect_type(expected_type, &arg_type, span)?;
+                                if Self::is_unique_type(expected_type) {
+                                    self.consume_expr_if_unique(arg_expr, env, span)?;
+                                }
+                            }
+                            return Ok(signature.return_type);
+                        }
+
+                        // Builtins nativos: `calculate_metrics` toma préstamo (no consume);
+                        // `normalize` y `compute` consumen `unique Tensor`.
+                        for arg_expr in args {
+                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        }
+                        if func_name == "normalize" || func_name == "compute" {
+                            let unique_tensor = TypeExpr::Simple {
+                                qualifier: Some(LinearQualifier::Unique),
+                                name: "Tensor".into(),
+                                generics: vec![],
+                            };
+                            self.expect_type(&unique_tensor, &left_ty, span)?;
+                            self.consume_expr_if_unique(left, env, span)?;
+                        }
+                    }
+                }
+
+                Ok(TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Unique),
+                    name: "Tensor".into(),
+                    generics: vec![],
+                })
+            }
 
             Expr::Call { callee, args } => {
                 // Método mutable List.push(valor)
@@ -365,10 +453,19 @@ impl TypeChecker {
                                 })
                             }
                         };
-                        let binding = env.get(var_name).ok_or_else(|| TypeError {
+                        let binding = env.get(var_name).cloned().ok_or_else(|| TypeError {
                             message: format!("Variable no declarada: '{}'", var_name),
                             span: span.clone(),
                         })?;
+                        if binding.moved {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de linealidad (use-after-move): la variable '{}' ya fue consumida.",
+                                    var_name
+                                ),
+                                span: span.clone(),
+                            });
+                        }
                         if !binding.mutable {
                             return Err(TypeError {
                                 message: format!(
@@ -378,7 +475,8 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
-                        let elem_ty = match &binding.ty {
+                        let resolved_list = self.resolve_base_type(&binding.ty);
+                        let elem_ty = match resolved_list {
                             TypeExpr::Simple { name, generics, .. } if name == "List" => generics
                                 .first()
                                 .cloned()
@@ -410,7 +508,7 @@ impl TypeChecker {
                 }
 
                 if let Expr::Variable(func_name) = &**callee {
-                    if let Some(signature) = self.functions.get(func_name) {
+                    if let Some(signature) = self.functions.get(func_name).cloned() {
                         if args.len() != signature.params.len() {
                             return Err(TypeError {
                                 message: format!(
@@ -423,15 +521,26 @@ impl TypeChecker {
                             });
                         }
                         for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
-                            let arg_type =
-                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                            let arg_type = self.infer_expr(
+                                arg_expr,
+                                env,
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            )?;
                             self.expect_type(expected_type, &arg_type, span)?;
+                            if Self::is_unique_type(expected_type) {
+                                self.consume_expr_if_unique(arg_expr, env, span)?;
+                            }
                         }
-                        return Ok(signature.return_type.clone());
+                        return Ok(signature.return_type);
                     }
                 }
 
                 // Fallback temporal para funciones nativas (normalize, compute)
+                for arg_expr in args {
+                    self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                }
                 Ok(TypeExpr::Simple {
                     qualifier: Some(LinearQualifier::Unique),
                     name: "Tensor".into(),
