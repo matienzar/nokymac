@@ -186,9 +186,34 @@ impl VirtualMachine {
                 let r_val = self.eval_expr(right)?;
 
                 match (op, l_val, r_val) {
+                    // Aritmética (Int)
+                    (BinaryOp::Add, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l + r)),
+                    (BinaryOp::Sub, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l - r)),
+                    (BinaryOp::Mul, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l * r)),
+                    (BinaryOp::Div, Value::Int(l), Value::Int(r)) => {
+                        if r == 0 { return Err("División por cero".into()); }
+                        Ok(Value::Int(l / r))
+                    }
+                    (BinaryOp::Mod, Value::Int(l), Value::Int(r)) => {
+                        if r == 0 { return Err("Módulo por cero".into()); }
+                        Ok(Value::Int(l % r))
+                    }
+
+                    // Relacionales (Int)
                     (BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
+                    (BinaryOp::Lt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l < r)),
+                    (BinaryOp::Gte, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l >= r)),
+                    (BinaryOp::Lte, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l <= r)),
                     (BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
-                    _ => Err("Operación binaria no implementada en la VM mock".into()),
+                    (BinaryOp::Neq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l != r)),
+
+                    // Lógicos y Relacionales (Bool)
+                    (BinaryOp::And, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l && r)),
+                    (BinaryOp::Or, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l || r)),
+                    (BinaryOp::Eq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l == r)),
+                    (BinaryOp::Neq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l != r)),
+
+                    _ => Err(format!("Operador binario {:?} no implementado o tipos incompatibles en VM", op)),
                 }
             }
             _ => Err(format!("Expresión no soportada por la VM actual: {:?}", expr)),

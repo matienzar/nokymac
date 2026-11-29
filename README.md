@@ -10,6 +10,8 @@ El compilador de referencia, `nokymac`, está escrito en Rust.
 2. **Memoria Perceus (Cero GC, Cero Lifetimes):** Gestión de memoria determinista en tiempo de compilación. El compilador analiza el flujo inverso (*liveness*) e inyecta operaciones de incremento (`Dup`), destrucción (`Drop`) y consumo destructivo (`Move`) automáticamente.
 3. **Concurrencia Share-Nothing:** Memoria aislada por fibra. Paso de mensajes mediante movimiento de propiedad (`unique`).
 4. **Contratos Estáticos:** Tipos refinados y cláusulas `requires`/`ensures` para validación formal del comportamiento.
+5. **Expresiones basadas en bloques:** Las sentencias de control como `if`/`else` actúan como expresiones funcionales y retornan automáticamente el valor de su última instrucción sin necesidad de usar `return`.
+6. **Expresividad Matemática Constricta:** Soporte completo de operadores aritméticos (`+`, `-`, `*`, `/`, `%`) y lógicos (`and`, `or`, `>`, `<`, `>=`, `<=`, `==`, `!=`) evaluados estrictamente en tiempo de compilación y runtime.
 
 ## Arquitectura del Compilador
 

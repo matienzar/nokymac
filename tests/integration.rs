@@ -239,3 +239,65 @@ fn test_contrato_ensures_postcondicion() {
     let err = run_nokyma(invalid_code, 50).expect_err("ensures violado debe fallar");
     assert!(err.contains("VIOLACIÓN DE CONTRATO"));
 }
+
+#[test]
+fn test_if_else_como_expresion_sin_return() {
+    let code = r#"
+        fn process(unique data: Tensor) -> unique Tensor
+            requires data.length > 0
+        {
+            // El if actúa como expresión que retorna un valor al vuelo
+            let step = if data.length > 50 {
+                10
+            } else {
+                20
+            }
+            
+            // Si data = 100, step será 10.
+            // normalize(100) = 110. compute(110, 10) = 1100.
+            let res = data |> normalize |> compute(step)
+            return res
+        }
+    "#;
+
+    let res = run_nokyma(code, 100).expect("El if como expresión falló");
+    if let vm::Value::Tensor(val) = res {
+        assert_eq!(val, 1100, "El cálculo final con el valor del if es incorrecto");
+    } else {
+        panic!("El tipo de retorno no es un Tensor");
+    }
+}
+
+#[test]
+fn test_operadores_aritmeticos_y_logicos() {
+    let source = r#"
+        fn main() -> Int {
+            let a = 10 + 5 * 2    // 20
+            let b = a - 4 / 2     // 18
+            
+            if b >= 18 and b != 20 {
+                return b
+            } else {
+                return 0
+            }
+        }
+    "#;
+
+    let tokens = lexer::tokenize(source).expect("lex ok");
+    let mut parser = parser::Parser::new(tokens);
+    let program = parser.parse_program().expect("parse ok");
+
+    let mut checker = typecheck::TypeChecker::new();
+    checker.check_program(&program).expect("typecheck ok");
+
+    let mut lowerer = lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&program);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let mut vm = vm::VirtualMachine::new();
+    let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
+
+    // Verifica que 10 + (5*2) = 20, 20 - (4/2) = 18, (18 >= 18 and 18 != 20) = true
+    assert!(matches!(result, vm::Value::Int(18)));
+}

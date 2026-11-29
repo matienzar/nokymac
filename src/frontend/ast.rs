@@ -190,7 +190,7 @@ pub enum Literal {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BinaryOp {
     Add, Sub, Mul, Div,
-    Eq, Neq, Lt, Lte, Gt, Gte,
+    Eq, Mod, Neq, Lt, Lte, Gt, Gte,
     And, Or,
 }
 
