@@ -3,6 +3,7 @@
 
 mod captures;
 mod expr;
+mod match_check;
 mod stmt;
 
 use crate::frontend::ast::*;
@@ -15,9 +16,10 @@ pub struct TypeError {
 }
 
 pub struct TypeChecker {
-    // Tabla de símbolos global (Funciones y Structs)
+    // Tabla de símbolos global (Funciones, Structs y Tipos Suma/ADTs)
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,
+    pub(super) enums: HashMap<String, Vec<Variant>>,
 }
 
 #[derive(Clone)]
@@ -37,6 +39,7 @@ impl TypeChecker {
         Self {
             functions: HashMap::new(),
             structs: HashMap::new(),
+            enums: HashMap::new(),
         }
     }
 
@@ -49,7 +52,7 @@ impl TypeChecker {
     }
 
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
-        // Pasada 1: Registrar todas las firmas de funciones y definiciones de structs
+        // Pasada 1: Registrar todas las firmas de funciones, structs y tipos suma (ADTs)
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
@@ -64,6 +67,11 @@ impl TypeChecker {
                 }
                 TopLevelDecl::Struct(s) => {
                     self.structs.insert(s.name.clone(), s.fields.clone());
+                }
+                TopLevelDecl::Type(t) => {
+                    if let TypeExpr::Sum(variants) = &t.type_expr {
+                        self.enums.insert(t.name.clone(), variants.clone());
+                    }
                 }
                 _ => {}
             }
@@ -173,13 +181,27 @@ impl TypeChecker {
         span: &Span,
     ) -> Result<(), TypeError> {
         // Ignoramos la validación de calificadores (Borrow/Unique) temporalmente
-        // si el nombre base del tipo coincide, para evitar falsos positivos con Tensor.
+        // si el nombre base del tipo y sus genéricos coinciden.
         if let (
-            TypeExpr::Simple { name: exp_name, .. },
-            TypeExpr::Simple { name: act_name, .. },
+            TypeExpr::Simple {
+                name: exp_name,
+                generics: exp_gen,
+                ..
+            },
+            TypeExpr::Simple {
+                name: act_name,
+                generics: act_gen,
+                ..
+            },
         ) = (expected, actual)
         {
-            if exp_name == act_name || act_name == "Unknown" {
+            if act_name == "Unknown" || exp_name == "Unknown" {
+                return Ok(());
+            }
+            if exp_name == act_name && exp_gen.len() == act_gen.len() {
+                for (eg, ag) in exp_gen.iter().zip(act_gen.iter()) {
+                    self.expect_type(eg, ag, span)?;
+                }
                 return Ok(());
             }
         }

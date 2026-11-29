@@ -32,8 +32,10 @@ pub enum Token {
 
     // Operadores
     #[token("|>")] Pipe,
+    #[token("|")] Bar,
     #[token("->")] Arrow,
     #[token("=>")] FatArrow,
+    #[token("::")] DoubleColon,
     #[token("=")] Assign,
     #[token(":")] Colon,
     #[token(",")] Comma,

@@ -167,6 +167,20 @@ pub enum Expr {
         name: String,
         fields: Vec<(String, Expr)>,
     },
+
+    // 3. Colecciones (List[T]) e indexación (Hito 5)
+    ListLiteral(Vec<Expr>),
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
+
+    // 4. Constructores de variantes y rutas asociadas (ej. Result::Ok(10), Color::Rojo)
+    Path {
+        type_name: String,
+        member: String,
+        args: Option<Vec<Expr>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -181,6 +195,7 @@ pub enum Pattern {
     Literal(Literal),
     Variable(String),
     Variant {
+        enum_name: Option<String>,
         name: String,
         subpatterns: Vec<Pattern>,
     },

@@ -1,14 +1,32 @@
 use crate::frontend::ast::*;
 use crate::ir::*;
+use std::collections::HashSet;
 
-pub struct LoweringContext;
+pub struct LoweringContext {
+    unit_variants: HashSet<String>,
+}
 
 impl LoweringContext {
     pub fn new() -> Self {
-        Self
+        Self {
+            unit_variants: HashSet::new(),
+        }
     }
 
     pub fn lower_program(&mut self, prog: &Program) -> IrModule {
+        // Recolectar nombres de variantes unitarias de Tipos Suma para desambiguar patrones
+        for decl in &prog.declarations {
+            if let TopLevelDecl::Type(t) = &decl.node {
+                if let TypeExpr::Sum(variants) = &t.type_expr {
+                    for v in variants {
+                        if v.parameters.is_empty() {
+                            self.unit_variants.insert(v.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+
         let mut functions = Vec::new();
         let mut types = Vec::new();
 
@@ -128,6 +146,12 @@ impl LoweringContext {
                         value: Self::inject_ensures_expr(value, ensures_exprs, fn_name),
                     });
                 }
+                IrStmt::ListPush { target, value } => {
+                    out.push(IrStmt::ListPush {
+                        target,
+                        value: Self::inject_ensures_expr(value, ensures_exprs, fn_name),
+                    });
+                }
                 IrStmt::Expr(e) => {
                     out.push(IrStmt::Expr(Self::inject_ensures_expr(e, ensures_exprs, fn_name)));
                 }
@@ -152,6 +176,37 @@ impl LoweringContext {
                 condition: Box::new(Self::inject_ensures_expr(*condition, ensures_exprs, fn_name)),
                 then_branch: Self::inject_ensures_block(then_branch, ensures_exprs, fn_name),
                 else_branch: else_branch.map(|b| Self::inject_ensures_block(b, ensures_exprs, fn_name)),
+            },
+            IrExpr::Block(stmts) => {
+                IrExpr::Block(Self::inject_ensures_block(stmts, ensures_exprs, fn_name))
+            }
+            IrExpr::Match { target, arms } => IrExpr::Match {
+                target: Box::new(Self::inject_ensures_expr(*target, ensures_exprs, fn_name)),
+                arms: arms
+                    .into_iter()
+                    .map(|arm| IrMatchArm {
+                        pattern: arm.pattern,
+                        body: Self::inject_ensures_block(arm.body, ensures_exprs, fn_name),
+                    })
+                    .collect(),
+            },
+            IrExpr::ListLiteral(elems) => IrExpr::ListLiteral(
+                elems
+                    .into_iter()
+                    .map(|e| Self::inject_ensures_expr(e, ensures_exprs, fn_name))
+                    .collect(),
+            ),
+            IrExpr::Index { base, index } => IrExpr::Index {
+                base: Box::new(Self::inject_ensures_expr(*base, ensures_exprs, fn_name)),
+                index: Box::new(Self::inject_ensures_expr(*index, ensures_exprs, fn_name)),
+            },
+            IrExpr::EnumInit { enum_name, variant, args } => IrExpr::EnumInit {
+                enum_name,
+                variant,
+                args: args
+                    .into_iter()
+                    .map(|a| Self::inject_ensures_expr(a, ensures_exprs, fn_name))
+                    .collect(),
             },
             IrExpr::Binary { op, left, right } => IrExpr::Binary {
                 op,
@@ -225,10 +280,47 @@ impl LoweringContext {
             },
             Statement::Break => IrStmt::Break,
             Statement::Continue => IrStmt::Continue,
+            Statement::Expr(Expr::Call { callee, args }) => {
+                if let Expr::FieldAccess { base, field } = &**callee {
+                    if field == "push" && args.len() == 1 {
+                        if let Expr::Variable(target) = &**base {
+                            return IrStmt::ListPush {
+                                target: target.clone(),
+                                value: self.lower_expr(&args[0]),
+                            };
+                        }
+                    }
+                }
+                IrStmt::Expr(self.lower_expr(&Expr::Call {
+                    callee: callee.clone(),
+                    args: args.clone(),
+                }))
+            }
             Statement::Expr(e) => IrStmt::Expr(self.lower_expr(e)),
             Statement::Sync(b) => IrStmt::Sync(self.lower_block(b)),
             Statement::Return(opt_e) => IrStmt::Return(opt_e.as_ref().map(|e| self.lower_expr(e))),
             Statement::Spawn(e) => IrStmt::Spawn(self.lower_expr(e)),
+        }
+    }
+
+    fn lower_pattern(&self, pattern: &Pattern) -> IrPattern {
+        match pattern {
+            Pattern::Wildcard => IrPattern::Wildcard,
+            Pattern::Literal(lit) => IrPattern::Literal(lit.clone()),
+            Pattern::Variable(name) => {
+                if self.unit_variants.contains(name) {
+                    IrPattern::Variant {
+                        variant: name.clone(),
+                        subpatterns: vec![],
+                    }
+                } else {
+                    IrPattern::Variable(name.clone())
+                }
+            }
+            Pattern::Variant { name, subpatterns, .. } => IrPattern::Variant {
+                variant: name.clone(),
+                subpatterns: subpatterns.iter().map(|p| self.lower_pattern(p)).collect(),
+            },
         }
     }
 
@@ -282,7 +374,38 @@ impl LoweringContext {
                     .map(|(k, v)| (k.clone(), self.lower_expr(v)))
                     .collect(),
             },
-            _ => IrExpr::Literal(Literal::Bool(false)),
+            Expr::ListLiteral(elements) => {
+                IrExpr::ListLiteral(elements.iter().map(|e| self.lower_expr(e)).collect())
+            }
+            Expr::Index { base, index } => IrExpr::Index {
+                base: Box::new(self.lower_expr(base)),
+                index: Box::new(self.lower_expr(index)),
+            },
+            Expr::Path { type_name, member, args } => IrExpr::EnumInit {
+                enum_name: type_name.clone(),
+                variant: member.clone(),
+                args: args
+                    .as_ref()
+                    .map(|a| a.iter().map(|e| self.lower_expr(e)).collect())
+                    .unwrap_or_default(),
+            },
+            Expr::Block(b) => IrExpr::Block(self.lower_block(b)),
+            Expr::Match { target, arms } => IrExpr::Match {
+                target: Box::new(self.lower_expr(target)),
+                arms: arms
+                    .iter()
+                    .map(|arm| {
+                        let body = match &arm.body {
+                            Expr::Block(b) => self.lower_block(b),
+                            other => vec![IrStmt::Expr(self.lower_expr(other))],
+                        };
+                        IrMatchArm {
+                            pattern: self.lower_pattern(&arm.pattern),
+                            body,
+                        }
+                    })
+                    .collect(),
+            },
         }
     }
 }

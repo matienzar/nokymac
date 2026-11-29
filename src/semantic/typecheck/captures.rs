@@ -88,6 +88,26 @@ impl TypeChecker {
                     self.verify_spawn_captures(val_expr, env, span)?;
                 }
             }
+            Expr::ListLiteral(elements) => {
+                for elem in elements {
+                    self.verify_spawn_captures(elem, env, span)?;
+                }
+            }
+            Expr::Index { base, index } => {
+                self.verify_spawn_captures(base, env, span)?;
+                self.verify_spawn_captures(index, env, span)?;
+            }
+            Expr::Path { args: Some(args), .. } => {
+                for arg in args {
+                    self.verify_spawn_captures(arg, env, span)?;
+                }
+            }
+            Expr::Match { target, arms } => {
+                self.verify_spawn_captures(target, env, span)?;
+                for arm in arms {
+                    self.verify_spawn_captures(&arm.body, env, span)?;
+                }
+            }
             Expr::Block(b) => self.verify_block_spawn_captures(b, env)?,
             _ => {}
         }

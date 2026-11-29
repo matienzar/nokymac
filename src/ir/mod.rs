@@ -56,6 +56,10 @@ pub enum IrStmt {
         target: String,
         value: IrExpr,
     },
+    ListPush {
+        target: String,
+        value: IrExpr,
+    },
     While {
         condition: IrExpr,
         body: Vec<IrStmt>,
@@ -70,6 +74,23 @@ pub enum IrStmt {
     // Primitivas de Perceus (se inyectarán en la siguiente pasada)
     Dup(String),
     Drop(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrMatchArm {
+    pub pattern: IrPattern,
+    pub body: Vec<IrStmt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum IrPattern {
+    Wildcard,
+    Literal(Literal),
+    Variable(String),
+    Variant {
+        variant: String,
+        subpatterns: Vec<IrPattern>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,5 +124,19 @@ pub enum IrExpr {
         name: String,
         fields: Vec<(String, IrExpr)>,
     },
-    // Los bloques y pipelines desaparecen o se aplanan
+    ListLiteral(Vec<IrExpr>),
+    Index {
+        base: Box<IrExpr>,
+        index: Box<IrExpr>,
+    },
+    EnumInit {
+        enum_name: String,
+        variant: String,
+        args: Vec<IrExpr>,
+    },
+    Block(Vec<IrStmt>),
+    Match {
+        target: Box<IrExpr>,
+        arms: Vec<IrMatchArm>,
+    },
 }

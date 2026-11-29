@@ -67,3 +67,19 @@ Se lanza un nuevo hilo/fibra con la palabra clave `spawn`. El compilador verific
 ```nokyma
 spawn auditoria_log |> enviar_evento
 ```
+
+## 8. Colecciones (`List[T]`), Tipos Suma (ADTs) y `match` Exhaustivo
+Nokyma soporta listas homogéneas tipadas (`List[T]`) con indexación segura, `.length` y `.push(valor)` (solo sobre listas `let mut`), así como Tipos Suma sin excepciones evaluados mediante `match` exhaustivo:
+```nokyma
+type Resultado = Ok(Int) | Err(String)
+
+let mut nums: List[Int] = []
+nums.push(42)
+let primero = nums[0]
+
+let res = Resultado::Ok(primero)
+let salida = match res {
+    Resultado::Ok(v) => v * 2,
+    Err(_) => 0,
+}
+```

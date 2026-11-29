@@ -1,4 +1,5 @@
 mod builtins;
+mod match_eval;
 mod ops;
 
 use crate::frontend::ast::Literal;
@@ -12,6 +13,12 @@ pub enum Value {
     Bool(bool),
     String(String),
     Tensor(i64),
+    List(Vec<Value>),
+    Enum {
+        enum_name: String,
+        variant: String,
+        args: Vec<Value>,
+    },
     Struct {
         name: String,
         fields: HashMap<String, Value>,
@@ -81,6 +88,17 @@ impl VirtualMachine {
                 IrStmt::Assign { target, value } => {
                     let val = eval_val!(self, value);
                     self.env.insert(target.clone(), val);
+                    last_val = Value::Unit;
+                }
+                IrStmt::ListPush { target, value } => {
+                    let val = eval_val!(self, value);
+                    match self.env.get_mut(target) {
+                        Some(Value::List(items)) => items.push(val),
+                        Some(_) => {
+                            return Err(format!("La variable '{}' no es una List para '.push()'", target))
+                        }
+                        None => return Err(format!("Variable no encontrada en VM: {}", target)),
+                    }
                     last_val = Value::Unit;
                 }
                 IrStmt::While { condition, body } => {
@@ -180,6 +198,71 @@ impl VirtualMachine {
                     fields: eval_fields,
                 }))
             }
+            IrExpr::ListLiteral(elements) => {
+                let mut items = Vec::with_capacity(elements.len());
+                for elem in elements {
+                    items.push(eval_val!(self, elem));
+                }
+                Ok(BlockFlow::Next(Value::List(items)))
+            }
+            IrExpr::Index { base, index } => {
+                let base_val = eval_val!(self, base);
+                let idx_val = eval_val!(self, index);
+                match (base_val, idx_val) {
+                    (Value::List(items), Value::Int(idx)) => {
+                        if idx < 0 || (idx as usize) >= items.len() {
+                            return Err(format!(
+                                "Índice fuera de rango: {} (longitud {})",
+                                idx,
+                                items.len()
+                            ));
+                        }
+                        Ok(BlockFlow::Next(items[idx as usize].clone()))
+                    }
+                    _ => Err("Indexación solo soportada para List[Int]".into()),
+                }
+            }
+            IrExpr::EnumInit {
+                enum_name,
+                variant,
+                args,
+            } => {
+                let mut eval_args = Vec::with_capacity(args.len());
+                for arg in args {
+                    eval_args.push(eval_val!(self, arg));
+                }
+                Ok(BlockFlow::Next(Value::Enum {
+                    enum_name: enum_name.clone(),
+                    variant: variant.clone(),
+                    args: eval_args,
+                }))
+            }
+            IrExpr::Block(stmts) => self.execute_block(stmts),
+            IrExpr::Match { target, arms } => {
+                let target_val = eval_val!(self, target);
+                for arm in arms {
+                    if let Some(bindings) = match_eval::match_pattern(&arm.pattern, &target_val) {
+                        let mut saved: Vec<(String, Option<Value>)> = Vec::with_capacity(bindings.len());
+                        for (k, v) in bindings {
+                            let prev = self.env.insert(k.clone(), v);
+                            saved.push((k, prev));
+                        }
+                        let res = self.execute_block(&arm.body);
+                        for (k, prev) in saved {
+                            match prev {
+                                Some(old_v) => {
+                                    self.env.insert(k, old_v);
+                                }
+                                None => {
+                                    self.env.remove(&k);
+                                }
+                            }
+                        }
+                        return res;
+                    }
+                }
+                Err("Ninguna rama del 'match' coincidió en tiempo de ejecución".into())
+            }
             IrExpr::If {
                 condition,
                 then_branch,
@@ -235,6 +318,7 @@ impl VirtualMachine {
                 let val = match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
                     (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
+                    (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
                     (Value::Struct { name, fields }, f) => fields
                         .get(f)
                         .cloned()

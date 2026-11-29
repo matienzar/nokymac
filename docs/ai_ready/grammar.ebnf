@@ -1,5 +1,8 @@
 Program ::= Decl*
-Decl ::= FnDecl | StructDecl
+Decl ::= FnDecl | StructDecl | TypeDecl
+TypeDecl ::= "type" Ident "=" (SumType | TypeExpr) ("where" Expr)?
+SumType ::= Variant ("|" Variant)*
+Variant ::= Ident ("(" TypeExpr ("," TypeExpr)* ")")?
 StructDecl ::= "struct" Ident "{" (Ident ":" TypeExpr ("," Ident ":" TypeExpr)* ","?)? "}"
 FnDecl ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
 ParamList ::= (Param ("," Param)*)?
@@ -18,6 +21,10 @@ Stmt ::= "let" "mut"? Ident (":" TypeExpr)? "=" Expr
        | Expr
 Expr ::= PipelineExpr
 IfExpr ::= "if" Expr Block ("else" (IfExpr | Block))?
+MatchExpr ::= "match" Expr "{" (Pattern "=>" (Block | Expr) ","?)* "}"
+Pattern ::= "_" | Literal | Ident "::" Ident ("(" Pattern ("," Pattern)* ")")? | Ident ("(" Pattern ("," Pattern)* ")")?
+ListLiteral ::= "[" (Expr ("," Expr)* ","?)? "]"
+PathExpr ::= Ident "::" Ident ("(" ArgList ")")?
 PipelineExpr ::= CallExpr ("|>" CallExpr)*
 CallExpr ::= Ident "(" ArgList ")" | Ident
 ArgList ::= (Expr ("," Expr)*)?

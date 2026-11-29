@@ -1,0 +1,265 @@
+use super::{TypeChecker, TypeError, VarBinding};
+use crate::frontend::ast::*;
+use std::collections::{HashMap, HashSet};
+
+impl TypeChecker {
+    pub(super) fn check_match(
+        &self,
+        target: &Expr,
+        arms: &[MatchArm],
+        env: &HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
+        if arms.is_empty() {
+            return Err(TypeError {
+                message: "Un bloque 'match' debe tener al menos una rama.".into(),
+                span: span.clone(),
+            });
+        }
+
+        let target_ty = self.infer_expr(target, env, fn_return_type, loop_depth, span)?;
+        let target_name = match &target_ty {
+            TypeExpr::Simple { name, .. } => name.clone(),
+            _ => "Complex".into(),
+        };
+
+        let mut covered_variants: HashSet<String> = HashSet::new();
+        let mut has_catch_all = false;
+        let mut seen_true = false;
+        let mut seen_false = false;
+
+        let mut expected_arm_ty: Option<TypeExpr> = None;
+
+        for arm in arms {
+            let mut arm_env = env.clone();
+            self.bind_pattern(
+                &arm.pattern,
+                &target_ty,
+                &mut arm_env,
+                true,
+                &mut covered_variants,
+                &mut has_catch_all,
+                &mut seen_true,
+                &mut seen_false,
+                span,
+            )?;
+
+            let (arm_ty, arm_diverges) = match &arm.body {
+                Expr::Block(b) => {
+                    let ty = self.check_block(b, &mut arm_env, fn_return_type, loop_depth)?;
+                    (ty, Self::block_diverges(b))
+                }
+                other => {
+                    let ty =
+                        self.infer_expr(other, &arm_env, fn_return_type, loop_depth, span)?;
+                    (ty, false)
+                }
+            };
+
+            if !arm_diverges {
+                if let Some(ref exp_ty) = expected_arm_ty {
+                    self.expect_type(exp_ty, &arm_ty, span)?;
+                } else {
+                    expected_arm_ty = Some(arm_ty);
+                }
+            }
+        }
+
+        // Validación de exhaustividad
+        if !has_catch_all {
+            if let Some(variants) = self.enums.get(&target_name) {
+                let missing: Vec<String> = variants
+                    .iter()
+                    .filter(|v| !covered_variants.contains(&v.name))
+                    .map(|v| v.name.clone())
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(TypeError {
+                        message: format!(
+                            "Match no exhaustivo sobre '{}': faltan las variantes {:?} (o un comodín '_').",
+                            target_name, missing
+                        ),
+                        span: span.clone(),
+                    });
+                }
+            } else if target_name == "Bool" {
+                if !(seen_true && seen_false) {
+                    return Err(TypeError {
+                        message: "Match no exhaustivo sobre 'Bool': cubre 'true' y 'false' o usa '_'.".into(),
+                        span: span.clone(),
+                    });
+                }
+            } else {
+                return Err(TypeError {
+                    message: format!(
+                        "Match no exhaustivo sobre '{}': incluye una rama comodín '_'.",
+                        target_name
+                    ),
+                    span: span.clone(),
+                });
+            }
+        }
+
+        Ok(expected_arm_ty.unwrap_or_else(|| Self::simple_type("Unit")))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn bind_pattern(
+        &self,
+        pattern: &Pattern,
+        expected_ty: &TypeExpr,
+        arm_env: &mut HashMap<String, VarBinding>,
+        is_top_level: bool,
+        covered_variants: &mut HashSet<String>,
+        has_catch_all: &mut bool,
+        seen_true: &mut bool,
+        seen_false: &mut bool,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        match pattern {
+            Pattern::Wildcard => {
+                if is_top_level {
+                    *has_catch_all = true;
+                }
+                Ok(())
+            }
+            Pattern::Literal(lit) => {
+                let lit_ty = match lit {
+                    Literal::Int(_) => Self::simple_type("Int"),
+                    Literal::Float(_) => Self::simple_type("Float"),
+                    Literal::String(_) => Self::simple_type("String"),
+                    Literal::Bool(b) => {
+                        if is_top_level {
+                            if *b {
+                                *seen_true = true;
+                            } else {
+                                *seen_false = true;
+                            }
+                        }
+                        Self::simple_type("Bool")
+                    }
+                };
+                self.expect_type(expected_ty, &lit_ty, span)
+            }
+            Pattern::Variable(name) => {
+                // Si coincide con una variante unitaria (sin campos) del tipo suma esperado,
+                // la tratamos como patrón de variante en lugar de variable comodín.
+                if let TypeExpr::Simple {
+                    name: enum_name, ..
+                } = expected_ty
+                {
+                    if let Some(variants) = self.enums.get(enum_name) {
+                        if let Some(v) = variants.iter().find(|v| &v.name == name) {
+                            if !v.parameters.is_empty() {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "La variante '{}::{}' espera {} parámetros en el patrón.",
+                                        enum_name,
+                                        name,
+                                        v.parameters.len()
+                                    ),
+                                    span: span.clone(),
+                                });
+                            }
+                            if is_top_level {
+                                covered_variants.insert(name.clone());
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
+
+                arm_env.insert(
+                    name.clone(),
+                    VarBinding {
+                        ty: expected_ty.clone(),
+                        mutable: false,
+                    },
+                );
+                if is_top_level {
+                    *has_catch_all = true;
+                }
+                Ok(())
+            }
+            Pattern::Variant {
+                enum_name,
+                name,
+                subpatterns,
+            } => {
+                let target_enum = match expected_ty {
+                    TypeExpr::Simple { name: n, .. } => n,
+                    _ => {
+                        return Err(TypeError {
+                            message: format!(
+                                "No se puede hacer pattern matching de variante '{}' sobre {:?}",
+                                name, expected_ty
+                            ),
+                            span: span.clone(),
+                        })
+                    }
+                };
+
+                if let Some(explicit_enum) = enum_name {
+                    if explicit_enum != target_enum {
+                        return Err(TypeError {
+                            message: format!(
+                                "La variante '{}::{}' no corresponde al tipo '{}'.",
+                                explicit_enum, name, target_enum
+                            ),
+                            span: span.clone(),
+                        });
+                    }
+                }
+
+                let variants = self.enums.get(target_enum).ok_or_else(|| TypeError {
+                    message: format!("El tipo '{}' no es un tipo suma (ADT).", target_enum),
+                    span: span.clone(),
+                })?;
+
+                let variant = variants.iter().find(|v| &v.name == name).ok_or_else(|| {
+                    TypeError {
+                        message: format!(
+                            "La variante '{}' no existe en el tipo suma '{}'.",
+                            name, target_enum
+                        ),
+                        span: span.clone(),
+                    }
+                })?;
+
+                if subpatterns.len() != variant.parameters.len() {
+                    return Err(TypeError {
+                        message: format!(
+                            "La variante '{}::{}' espera {} parámetros, pero el patrón tiene {}.",
+                            target_enum,
+                            name,
+                            variant.parameters.len(),
+                            subpatterns.len()
+                        ),
+                        span: span.clone(),
+                    });
+                }
+
+                for (subpat, param_ty) in subpatterns.iter().zip(&variant.parameters) {
+                    self.bind_pattern(
+                        subpat,
+                        param_ty,
+                        arm_env,
+                        false,
+                        covered_variants,
+                        has_catch_all,
+                        seen_true,
+                        seen_false,
+                        span,
+                    )?;
+                }
+
+                if is_top_level {
+                    covered_variants.insert(name.clone());
+                }
+                Ok(())
+            }
+        }
+    }
+}

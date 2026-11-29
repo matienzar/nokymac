@@ -83,6 +83,22 @@ impl PerceusPass {
                         value: new_value,
                     });
                 }
+                IrStmt::ListPush { target, value } => {
+                    let is_live_after = live_vars.contains(target);
+                    let new_value = Self::process_expr(value, live_vars, borrowed, loop_ctx);
+
+                    if !is_live_after && !borrowed.contains(target) {
+                        transformed.push(IrStmt::Drop(target.clone()));
+                    }
+
+                    transformed.push(IrStmt::ListPush {
+                        target: target.clone(),
+                        value: new_value,
+                    });
+
+                    // La lista destino debe seguir viva antes del push
+                    live_vars.insert(target.clone());
+                }
                 IrStmt::While { condition, body } => {
                     // Punto fijo de liveness en la cabecera del bucle:
                     // Toda variable viva tras el bucle, leída en el cuerpo o en la condición
@@ -256,7 +272,92 @@ impl PerceusPass {
                     else_branch: new_else,
                 }
             }
+            IrExpr::ListLiteral(elements) => {
+                let mut new_elems: Vec<IrExpr> = elements
+                    .iter()
+                    .rev()
+                    .map(|e| Self::process_expr(e, live_vars, borrowed, loop_ctx))
+                    .collect();
+                new_elems.reverse();
+                IrExpr::ListLiteral(new_elems)
+            }
+            IrExpr::Index { base, index } => {
+                let new_index = Self::process_expr(index, live_vars, borrowed, loop_ctx);
+                let new_base = Self::process_expr(base, live_vars, borrowed, loop_ctx);
+                IrExpr::Index {
+                    base: Box::new(new_base),
+                    index: Box::new(new_index),
+                }
+            }
+            IrExpr::EnumInit {
+                enum_name,
+                variant,
+                args,
+            } => {
+                let mut new_args: Vec<IrExpr> = args
+                    .iter()
+                    .rev()
+                    .map(|a| Self::process_expr(a, live_vars, borrowed, loop_ctx))
+                    .collect();
+                new_args.reverse();
+                IrExpr::EnumInit {
+                    enum_name: enum_name.clone(),
+                    variant: variant.clone(),
+                    args: new_args,
+                }
+            }
+            IrExpr::Block(stmts) => {
+                IrExpr::Block(Self::transform_block(stmts, live_vars, borrowed, loop_ctx))
+            }
+            IrExpr::Match { target, arms } => {
+                let mut merged_live = HashSet::new();
+                let mut new_arms = Vec::with_capacity(arms.len());
+
+                for arm in arms {
+                    let mut arm_live = live_vars.clone();
+                    let new_body =
+                        Self::transform_block(&arm.body, &mut arm_live, borrowed, loop_ctx);
+
+                    let mut pat_bindings = HashSet::new();
+                    Self::collect_pattern_bindings(&arm.pattern, &mut pat_bindings);
+                    for bound in &pat_bindings {
+                        // Si la variable estaba viva fuera del match (shadowing), la conservamos
+                        if !live_vars.contains(bound) {
+                            arm_live.remove(bound);
+                        }
+                    }
+
+                    merged_live.extend(arm_live);
+                    new_arms.push(IrMatchArm {
+                        pattern: arm.pattern.clone(),
+                        body: new_body,
+                    });
+                }
+
+                let new_target =
+                    Self::process_expr(target, &mut merged_live, borrowed, loop_ctx);
+                *live_vars = merged_live;
+
+                IrExpr::Match {
+                    target: Box::new(new_target),
+                    arms: new_arms,
+                }
+            }
             other => other.clone(),
+        }
+    }
+
+    fn collect_pattern_bindings(pattern: &IrPattern, out: &mut HashSet<String>) {
+        match pattern {
+            IrPattern::Variable(name) => {
+                out.insert(name.clone());
+            }
+            IrPattern::Variant { subpatterns, .. } => {
+                for sub in subpatterns {
+                    Self::collect_pattern_bindings(sub, out);
+                }
+            }
+            IrPattern::Wildcard | IrPattern::Literal(_) => {}
         }
     }
 }

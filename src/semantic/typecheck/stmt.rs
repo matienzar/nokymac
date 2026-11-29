@@ -22,13 +22,16 @@ impl TypeChecker {
                 } => {
                     let inferred_type =
                         self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
-                    if let Some(declared_type) = type_expr {
+                    let bound_type = if let Some(declared_type) = type_expr {
                         self.expect_type(declared_type, &inferred_type, &stmt.span)?;
-                    }
+                        declared_type.clone()
+                    } else {
+                        inferred_type
+                    };
                     env.insert(
                         name.clone(),
                         VarBinding {
-                            ty: inferred_type,
+                            ty: bound_type,
                             mutable: *mutable,
                         },
                     );
