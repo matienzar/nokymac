@@ -202,6 +202,14 @@ impl Parser {
             return Ok(Spanned { node: Statement::While { condition, body }, span: start..self.previous_span().end });
         }
 
+        if self.match_token(Token::KwBreak) {
+            return Ok(Spanned { node: Statement::Break, span: start..self.previous_span().end });
+        }
+
+        if self.match_token(Token::KwContinue) {
+            return Ok(Spanned { node: Statement::Continue, span: start..self.previous_span().end });
+        }
+
         if self.match_token(Token::KwSync) {
             return Ok(Spanned { node: Statement::Sync(self.parse_block()?), span: start..self.previous_span().end });
         }
@@ -302,6 +310,7 @@ impl Parser {
     fn match_multiplicative_op(&mut self) -> Option<BinaryOp> {
         if self.match_token(Token::Star) { Some(BinaryOp::Mul) }
         else if self.match_token(Token::Slash) { Some(BinaryOp::Div) }
+        else if self.match_token(Token::Percent) { Some(BinaryOp::Mod) }
         else { None }
     }
 
@@ -315,20 +324,37 @@ impl Parser {
         self.parse_primary()
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
-        if self.match_token(Token::KwIf) {
-            let condition = Box::new(self.parse_expr()?);
-            let then_branch = self.parse_block()?;
-            let else_branch = if self.match_token(Token::KwElse) {
-                Some(self.parse_block()?)
+    fn parse_if_expr(&mut self) -> Result<Expr, ParseError> {
+        self.expect(Token::KwIf)?;
+        let condition = Box::new(self.parse_expr()?);
+        let then_branch = self.parse_block()?;
+        let else_branch = if self.match_token(Token::KwElse) {
+            if self.check(Token::KwIf) {
+                let elif_start = self.current_span().start;
+                let elif_expr = self.parse_if_expr()?;
+                let elif_span = elif_start..self.previous_span().end;
+                Some(Block {
+                    statements: vec![Spanned {
+                        node: Statement::Expr(elif_expr),
+                        span: elif_span,
+                    }],
+                })
             } else {
-                None
-            };
-            return Ok(Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            });
+                Some(self.parse_block()?)
+            }
+        } else {
+            None
+        };
+        Ok(Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        })
+    }
+
+    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+        if self.check(Token::KwIf) {
+            return self.parse_if_expr();
         }
 
         if self.match_token(Token::KwMatch) {

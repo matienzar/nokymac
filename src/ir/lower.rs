@@ -39,28 +39,19 @@ impl LoweringContext {
         }).collect();
 
         if !ensures_exprs.is_empty() {
-            let ret_expr = match ir_body.last() {
-                Some(IrStmt::Return(Some(e))) => {
-                    let cloned = e.clone();
-                    ir_body.pop();
-                    cloned
-                }
-                _ => IrExpr::Literal(Literal::Int(0)),
-            };
+            ir_body = Self::inject_ensures_block(ir_body, &ensures_exprs, &f.name);
 
-            ir_body.push(IrStmt::Let {
-                name: "result".into(),
-                value: ret_expr,
-            });
-
-            for cond in ensures_exprs {
-                ir_body.push(IrStmt::Assert {
-                    condition: cond,
-                    message: format!("Postcondición 'ensures' fallida al salir de '{}'", f.name),
-                });
+            // Si la última sentencia no es un Return explícito, envolvemos la expresión implícita final
+            if !matches!(ir_body.last(), Some(IrStmt::Return(_))) {
+                let trailing = match ir_body.last() {
+                    Some(IrStmt::Expr(_)) => match ir_body.pop() {
+                        Some(IrStmt::Expr(e)) => Some(e),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                ir_body.extend(Self::wrap_return_with_ensures(trailing, &ensures_exprs, &f.name));
             }
-
-            ir_body.push(IrStmt::Return(Some(IrExpr::Var("result".into()))));
         }
 
         for contract in &f.contracts {
@@ -79,6 +70,114 @@ impl LoweringContext {
             return_type: IrType::Unit,
             is_task,
             body: ir_body,
+        }
+    }
+
+    fn wrap_return_with_ensures(
+        ret_expr: Option<IrExpr>,
+        ensures_exprs: &[IrExpr],
+        fn_name: &str,
+    ) -> Vec<IrStmt> {
+        let mut out = Vec::new();
+        out.push(IrStmt::Let {
+            name: "result".into(),
+            value: ret_expr.unwrap_or(IrExpr::Literal(Literal::Int(0))),
+        });
+
+        for cond in ensures_exprs {
+            out.push(IrStmt::Assert {
+                condition: cond.clone(),
+                message: format!("Postcondición 'ensures' fallida al salir de '{}'", fn_name),
+            });
+        }
+
+        out.push(IrStmt::Return(Some(IrExpr::Var("result".into()))));
+        out
+    }
+
+    fn inject_ensures_block(
+        stmts: Vec<IrStmt>,
+        ensures_exprs: &[IrExpr],
+        fn_name: &str,
+    ) -> Vec<IrStmt> {
+        let mut out = Vec::new();
+        for stmt in stmts {
+            match stmt {
+                IrStmt::Return(opt_e) => {
+                    let rewritten = opt_e.map(|e| Self::inject_ensures_expr(e, ensures_exprs, fn_name));
+                    out.extend(Self::wrap_return_with_ensures(rewritten, ensures_exprs, fn_name));
+                }
+                IrStmt::While { condition, body } => {
+                    out.push(IrStmt::While {
+                        condition: Self::inject_ensures_expr(condition, ensures_exprs, fn_name),
+                        body: Self::inject_ensures_block(body, ensures_exprs, fn_name),
+                    });
+                }
+                IrStmt::Sync(inner) => {
+                    out.push(IrStmt::Sync(Self::inject_ensures_block(inner, ensures_exprs, fn_name)));
+                }
+                IrStmt::Let { name, value } => {
+                    out.push(IrStmt::Let {
+                        name,
+                        value: Self::inject_ensures_expr(value, ensures_exprs, fn_name),
+                    });
+                }
+                IrStmt::Assign { target, value } => {
+                    out.push(IrStmt::Assign {
+                        target,
+                        value: Self::inject_ensures_expr(value, ensures_exprs, fn_name),
+                    });
+                }
+                IrStmt::Expr(e) => {
+                    out.push(IrStmt::Expr(Self::inject_ensures_expr(e, ensures_exprs, fn_name)));
+                }
+                IrStmt::Spawn(e) => {
+                    out.push(IrStmt::Spawn(Self::inject_ensures_expr(e, ensures_exprs, fn_name)));
+                }
+                IrStmt::Assert { condition, message } => {
+                    out.push(IrStmt::Assert {
+                        condition: Self::inject_ensures_expr(condition, ensures_exprs, fn_name),
+                        message,
+                    });
+                }
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    fn inject_ensures_expr(expr: IrExpr, ensures_exprs: &[IrExpr], fn_name: &str) -> IrExpr {
+        match expr {
+            IrExpr::If { condition, then_branch, else_branch } => IrExpr::If {
+                condition: Box::new(Self::inject_ensures_expr(*condition, ensures_exprs, fn_name)),
+                then_branch: Self::inject_ensures_block(then_branch, ensures_exprs, fn_name),
+                else_branch: else_branch.map(|b| Self::inject_ensures_block(b, ensures_exprs, fn_name)),
+            },
+            IrExpr::Binary { op, left, right } => IrExpr::Binary {
+                op,
+                left: Box::new(Self::inject_ensures_expr(*left, ensures_exprs, fn_name)),
+                right: Box::new(Self::inject_ensures_expr(*right, ensures_exprs, fn_name)),
+            },
+            IrExpr::Unary { op, operand } => IrExpr::Unary {
+                op,
+                operand: Box::new(Self::inject_ensures_expr(*operand, ensures_exprs, fn_name)),
+            },
+            IrExpr::Call { callee, args } => IrExpr::Call {
+                callee: Box::new(Self::inject_ensures_expr(*callee, ensures_exprs, fn_name)),
+                args: args.into_iter().map(|a| Self::inject_ensures_expr(a, ensures_exprs, fn_name)).collect(),
+            },
+            IrExpr::FieldAccess { base, field } => IrExpr::FieldAccess {
+                base: Box::new(Self::inject_ensures_expr(*base, ensures_exprs, fn_name)),
+                field,
+            },
+            IrExpr::StructInit { name, fields } => IrExpr::StructInit {
+                name,
+                fields: fields
+                    .into_iter()
+                    .map(|(k, v)| (k, Self::inject_ensures_expr(v, ensures_exprs, fn_name)))
+                    .collect(),
+            },
+            other => other,
         }
     }
 
@@ -124,6 +223,8 @@ impl LoweringContext {
                 condition: self.lower_expr(condition),
                 body: self.lower_block(body),
             },
+            Statement::Break => IrStmt::Break,
+            Statement::Continue => IrStmt::Continue,
             Statement::Expr(e) => IrStmt::Expr(self.lower_expr(e)),
             Statement::Sync(b) => IrStmt::Sync(self.lower_block(b)),
             Statement::Return(opt_e) => IrStmt::Return(opt_e.as_ref().map(|e| self.lower_expr(e))),

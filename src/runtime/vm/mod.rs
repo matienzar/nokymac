@@ -1,4 +1,7 @@
-use crate::frontend::ast::{BinaryOp, Literal, UnaryOp};
+mod builtins;
+mod ops;
+
+use crate::frontend::ast::Literal;
 use crate::ir::*;
 use std::collections::HashMap;
 
@@ -16,9 +19,11 @@ pub enum Value {
     Unit,
 }
 
-enum BlockFlow {
+pub(super) enum BlockFlow {
     Next(Value),
     Return(Value),
+    Break,
+    Continue,
 }
 
 macro_rules! eval_val {
@@ -26,13 +31,15 @@ macro_rules! eval_val {
         match $self.eval_expr($expr)? {
             BlockFlow::Next(v) => v,
             BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
+            BlockFlow::Break => return Ok(BlockFlow::Break),
+            BlockFlow::Continue => return Ok(BlockFlow::Continue),
         }
     };
 }
 
 pub struct VirtualMachine {
     env: HashMap<String, Value>,
-    functions: HashMap<String, IrFunction>, // <--- Registro global de funciones
+    functions: HashMap<String, IrFunction>,
 }
 
 impl VirtualMachine {
@@ -41,14 +48,13 @@ impl VirtualMachine {
         for f in &module.functions {
             functions.insert(f.name.clone(), f.clone());
         }
-        Self { 
+        Self {
             env: HashMap::new(),
             functions,
         }
     }
 
     pub fn execute_function(&mut self, func: &IrFunction, args: Vec<Value>) -> Result<Value, String> {
-        // Inicializamos el entorno base
         self.env.clear();
         for (i, param) in func.params.iter().enumerate() {
             if let Some(val) = args.get(i) {
@@ -58,6 +64,8 @@ impl VirtualMachine {
 
         match self.execute_block(&func.body)? {
             BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
+            BlockFlow::Break => Err("'break' fuera de un bucle en tiempo de ejecución".into()),
+            BlockFlow::Continue => Err("'continue' fuera de un bucle en tiempo de ejecución".into()),
         }
     }
 
@@ -79,18 +87,19 @@ impl VirtualMachine {
                     loop {
                         let cond_val = eval_val!(self, condition);
                         match cond_val {
-                            Value::Bool(true) => {
-                                match self.execute_block(body)? {
-                                    BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
-                                    BlockFlow::Next(_) => {}
-                                }
-                            }
+                            Value::Bool(true) => match self.execute_block(body)? {
+                                BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
+                                BlockFlow::Break => break,
+                                BlockFlow::Continue | BlockFlow::Next(_) => {}
+                            },
                             Value::Bool(false) => break,
                             _ => return Err("La condición de 'while' no evaluó a Bool".into()),
                         }
                     }
                     last_val = Value::Unit;
                 }
+                IrStmt::Break => return Ok(BlockFlow::Break),
+                IrStmt::Continue => return Ok(BlockFlow::Continue),
                 IrStmt::Expr(expr) => {
                     last_val = eval_val!(self, expr);
                 }
@@ -115,12 +124,10 @@ impl VirtualMachine {
                     let _ = eval_val!(self, expr);
                     last_val = Value::Unit;
                 }
-                IrStmt::Sync(inner) => {
-                    match self.execute_block(inner)? {
-                        BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
-                        BlockFlow::Next(v) => last_val = v,
-                    }
-                }
+                IrStmt::Sync(inner) => match self.execute_block(inner)? {
+                    BlockFlow::Next(v) => last_val = v,
+                    other => return Ok(other),
+                },
                 IrStmt::Assert { condition, message } => {
                     println!("  [VM-CONTRACT] Evaluando contrato...");
                     let val = eval_val!(self, condition);
@@ -147,12 +154,19 @@ impl VirtualMachine {
             IrExpr::Literal(Literal::String(v)) => Ok(BlockFlow::Next(Value::String(v.clone()))),
 
             IrExpr::Var(name) => {
-                let val = self.env.get(name).cloned().ok_or_else(|| format!("Variable no encontrada en VM: {}", name))?;
+                let val = self
+                    .env
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| format!("Variable no encontrada en VM: {}", name))?;
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::Move(name) => {
                 println!("  [VM-MEM] Movimiento destructivo (Move in-place): {}", name);
-                let val = self.env.remove(name).ok_or_else(|| format!("Variable vacía en Move: {}", name))?;
+                let val = self
+                    .env
+                    .remove(name)
+                    .ok_or_else(|| format!("Variable vacía en Move: {}", name))?;
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::StructInit { name, fields } => {
@@ -166,7 +180,11 @@ impl VirtualMachine {
                     fields: eval_fields,
                 }))
             }
-            IrExpr::If { condition, then_branch, else_branch } => {
+            IrExpr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
                 let cond_val = eval_val!(self, condition);
                 match cond_val {
                     Value::Bool(true) => self.execute_block(then_branch),
@@ -191,102 +209,51 @@ impl VirtualMachine {
                     eval_args.push(eval_val!(self, arg));
                 }
 
-                // --- MAGIA: STACK FRAMES PARA LLAMADAS A FUNCIONES DE USUARIO ---
+                // Stack Frames aislados para funciones de usuario
                 if let Some(user_func) = self.functions.get(&func_name).cloned() {
-                    // 1. Guardamos el estado actual (Environment)
                     let parent_env = std::mem::replace(&mut self.env, HashMap::new());
-                    
-                    // 2. Inyectamos los argumentos en el nuevo contexto
                     for (i, param) in user_func.params.iter().enumerate() {
                         if let Some(val) = eval_args.get(i) {
                             self.env.insert(param.name.clone(), val.clone());
                         }
                     }
 
-                    // 3. Ejecutamos la función hija
                     let result = self.execute_block(&user_func.body);
-                    
-                    // 4. Restauramos el estado padre y devolvemos el valor
                     self.env = parent_env;
                     return match result? {
                         BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(BlockFlow::Next(v)),
+                        BlockFlow::Break => Err("'break' fuera de un bucle".into()),
+                        BlockFlow::Continue => Err("'continue' fuera de un bucle".into()),
                     };
                 }
 
-                // Fallback a funciones Nativas mockeadas
-                let native_val = match func_name.as_str() {
-                    "calculate_metrics" => {
-                        println!("  [VM-NATIVE] calculate_metrics() ejecutado en background.");
-                        Ok(Value::Unit)
-                    }
-                    "normalize" => {
-                        if let Value::Tensor(v) = eval_args[0] {
-                            Ok(Value::Tensor(v + 10))
-                        } else {
-                            Err("normalize espera un Tensor".into())
-                        }
-                    }
-                    "compute" => {
-                        if let (Value::Tensor(t), Value::Int(i)) = (&eval_args[0], &eval_args[1]) {
-                            Ok(Value::Tensor(t * i))
-                        } else {
-                            Err("compute espera (Tensor, Int)".into())
-                        }
-                    }
-                    _ => Err(format!("Función no encontrada (ni usuario ni nativa): {}", func_name)),
-                }?;
+                let native_val = builtins::call_builtin(&func_name, &eval_args)?;
                 Ok(BlockFlow::Next(native_val))
             }
             IrExpr::FieldAccess { base, field } => {
                 let base_val = eval_val!(self, base);
                 let val = match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
-                    (Value::Struct { name, fields }, f) => {
-                        fields.get(f).cloned().ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name))
-                    }
-                    _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field)),
+                    (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
+                    (Value::Struct { name, fields }, f) => fields
+                        .get(f)
+                        .cloned()
+                        .ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name)),
+                    _ => Err(format!(
+                        "Acceso a campo '{}' no soportado en este tipo",
+                        field
+                    )),
                 }?;
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::Unary { op, operand } => {
                 let val = eval_val!(self, operand);
-                let res = match (op, val) {
-                    (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
-                    (UnaryOp::Neg, Value::Int(i)) => Ok(Value::Int(-i)),
-                    (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
-                    _ => Err(format!("Operador unario {:?} no soportado para este valor", op)),
-                }?;
-                Ok(BlockFlow::Next(res))
+                Ok(BlockFlow::Next(ops::eval_unary(op, val)?))
             }
             IrExpr::Binary { op, left, right } => {
                 let l_val = eval_val!(self, left);
                 let r_val = eval_val!(self, right);
-
-                let res = match (op, l_val, r_val) {
-                    (BinaryOp::Add, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l + r)),
-                    (BinaryOp::Sub, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l - r)),
-                    (BinaryOp::Mul, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l * r)),
-                    (BinaryOp::Div, Value::Int(l), Value::Int(r)) => {
-                        if r == 0 { return Err("División por cero".into()); }
-                        Ok(Value::Int(l / r))
-                    }
-                    (BinaryOp::Mod, Value::Int(l), Value::Int(r)) => {
-                        if r == 0 { return Err("Módulo por cero".into()); }
-                        Ok(Value::Int(l % r))
-                    }
-                    (BinaryOp::Gt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l > r)),
-                    (BinaryOp::Lt, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l < r)),
-                    (BinaryOp::Gte, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l >= r)),
-                    (BinaryOp::Lte, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l <= r)),
-                    (BinaryOp::Eq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l == r)),
-                    (BinaryOp::Neq, Value::Int(l), Value::Int(r)) => Ok(Value::Bool(l != r)),
-                    (BinaryOp::And, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l && r)),
-                    (BinaryOp::Or, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l || r)),
-                    (BinaryOp::Eq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l == r)),
-                    (BinaryOp::Neq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l != r)),
-                    _ => Err(format!("Operador binario {:?} no soportado", op)),
-                }?;
-                Ok(BlockFlow::Next(res))
+                Ok(BlockFlow::Next(ops::eval_binary(op, l_val, r_val)?))
             }
         }
     }

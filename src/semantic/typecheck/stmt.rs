@@ -1,0 +1,125 @@
+use super::{TypeChecker, TypeError, VarBinding};
+use crate::frontend::ast::*;
+use std::collections::HashMap;
+
+impl TypeChecker {
+    pub(super) fn check_block(
+        &self,
+        block: &Block,
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+    ) -> Result<TypeExpr, TypeError> {
+        let mut last_type = Self::simple_type("Unit");
+
+        for stmt in &block.statements {
+            match &stmt.node {
+                Statement::Let {
+                    name,
+                    mutable,
+                    value,
+                    type_expr,
+                } => {
+                    let inferred_type =
+                        self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
+                    if let Some(declared_type) = type_expr {
+                        self.expect_type(declared_type, &inferred_type, &stmt.span)?;
+                    }
+                    env.insert(
+                        name.clone(),
+                        VarBinding {
+                            ty: inferred_type,
+                            mutable: *mutable,
+                        },
+                    );
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::Assignment { target, value } => {
+                    let binding = env.get(target).cloned().ok_or_else(|| TypeError {
+                        message: format!("Variable no declarada: '{}'", target),
+                        span: stmt.span.clone(),
+                    })?;
+
+                    if !binding.mutable {
+                        return Err(TypeError {
+                            message: format!(
+                                "Error de inmutabilidad: no se puede reasignar la variable inmutable '{}'. Declárala con 'let mut {}' si necesita mutar.",
+                                target, target
+                            ),
+                            span: stmt.span.clone(),
+                        });
+                    }
+
+                    let val_type =
+                        self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
+                    self.expect_type(&binding.ty, &val_type, &stmt.span)?;
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::While { condition, body } => {
+                    let cond_type =
+                        self.infer_expr(condition, env, fn_return_type, loop_depth, &stmt.span)?;
+                    self.expect_type(&Self::simple_type("Bool"), &cond_type, &stmt.span)?;
+
+                    let mut loop_env = env.clone();
+                    self.check_block(body, &mut loop_env, fn_return_type, loop_depth + 1)?;
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::Break => {
+                    if loop_depth == 0 {
+                        return Err(TypeError {
+                            message: "Error de control de flujo: 'break' solo puede usarse dentro de un bucle 'while'.".into(),
+                            span: stmt.span.clone(),
+                        });
+                    }
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::Continue => {
+                    if loop_depth == 0 {
+                        return Err(TypeError {
+                            message: "Error de control de flujo: 'continue' solo puede usarse dentro de un bucle 'while'.".into(),
+                            span: stmt.span.clone(),
+                        });
+                    }
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::Return(opt_expr) => {
+                    let actual_ret = match opt_expr {
+                        Some(expr) => {
+                            self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?
+                        }
+                        None => Self::simple_type("Unit"),
+                    };
+                    self.expect_type(fn_return_type, &actual_ret, &stmt.span)?;
+                    last_type = actual_ret;
+                }
+                Statement::Spawn(expr) => {
+                    self.verify_spawn_captures(expr, env, &stmt.span)?;
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::Sync(inner_block) => {
+                    let mut sync_env = env.clone();
+                    last_type =
+                        self.check_block(inner_block, &mut sync_env, fn_return_type, loop_depth)?;
+                }
+                Statement::Expr(expr) => {
+                    last_type =
+                        self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
+                }
+            }
+        }
+        Ok(last_type)
+    }
+
+    pub(super) fn block_diverges(block: &Block) -> bool {
+        block.statements.iter().any(|stmt| match &stmt.node {
+            Statement::Return(_) | Statement::Break | Statement::Continue => true,
+            Statement::Sync(inner) => Self::block_diverges(inner),
+            Statement::Expr(Expr::If {
+                then_branch,
+                else_branch: Some(else_b),
+                ..
+            }) => Self::block_diverges(then_branch) && Self::block_diverges(else_b),
+            _ => false,
+        })
+    }
+}

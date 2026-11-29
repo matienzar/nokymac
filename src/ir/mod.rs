@@ -60,6 +60,8 @@ pub enum IrStmt {
         condition: IrExpr,
         body: Vec<IrStmt>,
     },
+    Break,
+    Continue,
     Expr(IrExpr),
     Return(Option<IrExpr>),
     Sync(Vec<IrStmt>),

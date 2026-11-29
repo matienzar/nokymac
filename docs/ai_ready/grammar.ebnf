@@ -10,11 +10,14 @@ Block ::= "{" Stmt* "}"
 Stmt ::= "let" "mut"? Ident (":" TypeExpr)? "=" Expr
        | Ident "=" Expr
        | "while" Expr Block
+       | "break"
+       | "continue"
        | "return" Expr?
        | "spawn" Expr
        | "sync" Block
        | Expr
 Expr ::= PipelineExpr
+IfExpr ::= "if" Expr Block ("else" (IfExpr | Block))?
 PipelineExpr ::= CallExpr ("|>" CallExpr)*
 CallExpr ::= Ident "(" ArgList ")" | Ident
 ArgList ::= (Expr ("," Expr)*)?

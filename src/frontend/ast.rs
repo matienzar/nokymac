@@ -115,6 +115,8 @@ pub enum Statement {
         condition: Expr,
         body: Block,
     },
+    Break,
+    Continue,
     Expr(Expr),
     Sync(Block),
     Return(Option<Expr>),
