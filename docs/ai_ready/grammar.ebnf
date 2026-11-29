@@ -1,12 +1,15 @@
 Program ::= Decl*
-Decl ::= FnDecl
-FnDecl ::= "fn" Ident "(" ParamList ")" "->" TypeExpr ContractClause* Block
+Decl ::= FnDecl | StructDecl
+StructDecl ::= "struct" Ident "{" (Ident ":" TypeExpr ("," Ident ":" TypeExpr)* ","?)? "}"
+FnDecl ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
 ParamList ::= (Param ("," Param)*)?
 Param ::= Qualifier? Ident ":" TypeExpr
 Qualifier ::= "unique" | "borrow"
 ContractClause ::= "requires" Expr | "ensures" Expr
 Block ::= "{" Stmt* "}"
-Stmt ::= "let" Ident "=" Expr
+Stmt ::= "let" "mut"? Ident (":" TypeExpr)? "=" Expr
+       | Ident "=" Expr
+       | "while" Expr Block
        | "return" Expr?
        | "spawn" Expr
        | "sync" Block

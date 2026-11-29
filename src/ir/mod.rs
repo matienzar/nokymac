@@ -56,6 +56,10 @@ pub enum IrStmt {
         target: String,
         value: IrExpr,
     },
+    While {
+        condition: IrExpr,
+        body: Vec<IrStmt>,
+    },
     Expr(IrExpr),
     Return(Option<IrExpr>),
     Sync(Vec<IrStmt>),

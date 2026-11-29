@@ -120,6 +120,10 @@ impl LoweringContext {
                 target: target.clone(),
                 value: self.lower_expr(value),
             },
+            Statement::While { condition, body } => IrStmt::While {
+                condition: self.lower_expr(condition),
+                body: self.lower_block(body),
+            },
             Statement::Expr(e) => IrStmt::Expr(self.lower_expr(e)),
             Statement::Sync(b) => IrStmt::Sync(self.lower_block(b)),
             Statement::Return(opt_e) => IrStmt::Return(opt_e.as_ref().map(|e| self.lower_expr(e))),

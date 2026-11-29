@@ -37,19 +37,15 @@ impl PerceusPass {
             match stmt {
                 IrStmt::Return(opt_expr) => {
                     if let Some(expr) = opt_expr {
-                        let mut used = HashSet::new();
-                        let new_expr = Self::process_expr(expr, live_vars, borrowed, &mut used);
+                        let new_expr = Self::process_expr(expr, live_vars, borrowed);
                         transformed.push(IrStmt::Return(Some(new_expr)));
-                        live_vars.extend(used);
                     } else {
                         transformed.push(IrStmt::Return(None));
                     }
                 }
                 IrStmt::Let { name, value } => {
                     let is_live_after = live_vars.remove(name);
-
-                    let mut used = HashSet::new();
-                    let new_value = Self::process_expr(value, live_vars, borrowed, &mut used);
+                    let new_value = Self::process_expr(value, live_vars, borrowed);
 
                     if !is_live_after && !borrowed.contains(name) {
                         transformed.push(IrStmt::Drop(name.clone()));
@@ -59,14 +55,12 @@ impl PerceusPass {
                         name: name.clone(),
                         value: new_value,
                     });
-
-                    live_vars.extend(used);
                 }
                 IrStmt::Assign { target, value } => {
-                    let mut used = HashSet::new();
-                    let new_value = Self::process_expr(value, live_vars, borrowed, &mut used);
+                    let is_live_after = live_vars.remove(target);
+                    let new_value = Self::process_expr(value, live_vars, borrowed);
 
-                    if !borrowed.contains(target) {
+                    if !is_live_after && !borrowed.contains(target) {
                         transformed.push(IrStmt::Drop(target.clone()));
                     }
 
@@ -74,33 +68,60 @@ impl PerceusPass {
                         target: target.clone(),
                         value: new_value,
                     });
-                    live_vars.extend(used);
+                }
+                IrStmt::While { condition, body } => {
+                    // Punto fijo de liveness en la cabecera del bucle:
+                    // Toda variable viva tras el bucle, leída en el cuerpo o en la condición
+                    // debe permanecer viva entre iteraciones para evitar Move prematuros.
+                    let mut loop_header_live = live_vars.clone();
+                    loop {
+                        let prev_len = loop_header_live.len();
+
+                        let mut body_live = loop_header_live.clone();
+                        let _ = Self::transform_block(body, &mut body_live, borrowed);
+
+                        let mut cond_live = loop_header_live.clone();
+                        cond_live.extend(body_live);
+                        let _ = Self::process_expr(condition, &mut cond_live, borrowed);
+
+                        loop_header_live.extend(cond_live);
+                        if loop_header_live.len() == prev_len {
+                            break;
+                        }
+                    }
+
+                    let mut body_live = loop_header_live.clone();
+                    let new_body = Self::transform_block(body, &mut body_live, borrowed);
+
+                    let mut cond_live = loop_header_live.clone();
+                    let new_condition = Self::process_expr(condition, &mut cond_live, borrowed);
+
+                    transformed.push(IrStmt::While {
+                        condition: new_condition,
+                        body: new_body,
+                    });
+
+                    *live_vars = loop_header_live;
                 }
                 IrStmt::Expr(expr) => {
-                    let mut used = HashSet::new();
-                    let new_expr = Self::process_expr(expr, live_vars, borrowed, &mut used);
+                    let new_expr = Self::process_expr(expr, live_vars, borrowed);
                     transformed.push(IrStmt::Expr(new_expr));
-                    live_vars.extend(used);
                 }
                 IrStmt::Assert { condition, message } => {
-                    let mut used = HashSet::new();
-                    let new_condition = Self::process_expr(condition, live_vars, borrowed, &mut used);
+                    let new_condition = Self::process_expr(condition, live_vars, borrowed);
 
                     transformed.push(IrStmt::Assert {
                         condition: new_condition,
                         message: message.clone(),
                     });
-                    live_vars.extend(used);
                 }
                 IrStmt::Sync(inner_stmts) => {
                     let inner_transformed = Self::transform_block(inner_stmts, live_vars, borrowed);
                     transformed.push(IrStmt::Sync(inner_transformed));
                 }
                 IrStmt::Spawn(expr) => {
-                    let mut used = HashSet::new();
-                    let new_expr = Self::process_expr(expr, live_vars, borrowed, &mut used);
+                    let new_expr = Self::process_expr(expr, live_vars, borrowed);
                     transformed.push(IrStmt::Spawn(new_expr));
-                    live_vars.extend(used);
                 }
                 IrStmt::Dup(v) => transformed.push(IrStmt::Dup(v.clone())),
                 IrStmt::Drop(v) => transformed.push(IrStmt::Drop(v.clone())),
@@ -113,50 +134,68 @@ impl PerceusPass {
 
     fn process_expr(
         expr: &IrExpr,
-        live_vars: &HashSet<String>,
+        live_vars: &mut HashSet<String>,
         borrowed: &HashSet<String>,
-        used_here: &mut HashSet<String>,
     ) -> IrExpr {
         match expr {
             IrExpr::Var(name) => {
-                used_here.insert(name.clone());
                 if live_vars.contains(name) {
                     IrExpr::Var(name.clone())
                 } else {
+                    live_vars.insert(name.clone());
                     IrExpr::Move(name.clone())
                 }
             }
             IrExpr::Call { callee, args } => {
-                let new_callee = Self::process_expr(callee, live_vars, borrowed, used_here);
-                let new_args = args
+                // Evaluamos argumentos de derecha a izquierda (orden inverso al de ejecución)
+                let mut new_args: Vec<IrExpr> = args
                     .iter()
-                    .map(|a| Self::process_expr(a, live_vars, borrowed, used_here))
+                    .rev()
+                    .map(|a| Self::process_expr(a, live_vars, borrowed))
                     .collect();
+                new_args.reverse();
+
+                // Las llamadas directas a funciones no consumen variables locales del entorno
+                let new_callee = match &**callee {
+                    IrExpr::Var(fn_name) => IrExpr::Var(fn_name.clone()),
+                    other => Self::process_expr(other, live_vars, borrowed),
+                };
+
                 IrExpr::Call {
                     callee: Box::new(new_callee),
                     args: new_args,
                 }
             }
             IrExpr::FieldAccess { base, field } => IrExpr::FieldAccess {
-                base: Box::new(Self::process_expr(base, live_vars, borrowed, used_here)),
+                base: Box::new(Self::process_expr(base, live_vars, borrowed)),
                 field: field.clone(),
             },
-            IrExpr::Binary { op, left, right } => IrExpr::Binary {
-                op: op.clone(),
-                left: Box::new(Self::process_expr(left, live_vars, borrowed, used_here)),
-                right: Box::new(Self::process_expr(right, live_vars, borrowed, used_here)),
-            },
+            IrExpr::Binary { op, left, right } => {
+                // Orden inverso al de ejecución: right se evalúa después que left
+                let new_right = Self::process_expr(right, live_vars, borrowed);
+                let new_left = Self::process_expr(left, live_vars, borrowed);
+                IrExpr::Binary {
+                    op: op.clone(),
+                    left: Box::new(new_left),
+                    right: Box::new(new_right),
+                }
+            }
             IrExpr::Unary { op, operand } => IrExpr::Unary {
                 op: op.clone(),
-                operand: Box::new(Self::process_expr(operand, live_vars, borrowed, used_here)),
+                operand: Box::new(Self::process_expr(operand, live_vars, borrowed)),
             },
-            IrExpr::StructInit { name, fields } => IrExpr::StructInit {
-                name: name.clone(),
-                fields: fields
+            IrExpr::StructInit { name, fields } => {
+                let mut new_fields: Vec<(String, IrExpr)> = fields
                     .iter()
-                    .map(|(k, v)| (k.clone(), Self::process_expr(v, live_vars, borrowed, used_here)))
-                    .collect(),
-            },
+                    .rev()
+                    .map(|(k, v)| (k.clone(), Self::process_expr(v, live_vars, borrowed)))
+                    .collect();
+                new_fields.reverse();
+                IrExpr::StructInit {
+                    name: name.clone(),
+                    fields: new_fields,
+                }
+            }
             IrExpr::If {
                 condition,
                 then_branch,
@@ -176,12 +215,10 @@ impl PerceusPass {
                 let mut merged_after_branches = then_live;
                 merged_after_branches.extend(else_live);
 
-                let mut cond_used = HashSet::new();
                 let new_cond =
-                    Self::process_expr(condition, &merged_after_branches, borrowed, &mut cond_used);
+                    Self::process_expr(condition, &mut merged_after_branches, borrowed);
 
-                used_here.extend(merged_after_branches);
-                used_here.extend(cond_used);
+                *live_vars = merged_after_branches;
 
                 IrExpr::If {
                     condition: Box::new(new_cond),

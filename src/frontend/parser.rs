@@ -188,11 +188,18 @@ impl Parser {
         let start = self.current_span().start;
 
         if self.match_token(Token::KwLet) {
+            let mutable = self.match_token(Token::KwMut);
             let name = self.expect_identifier()?;
             let type_expr = if self.match_token(Token::Colon) { Some(self.parse_type_expr()?) } else { None };
             self.expect(Token::Assign)?;
             let value = self.parse_expr()?;
-            return Ok(Spanned { node: Statement::Let { name, type_expr, value }, span: start..self.previous_span().end });
+            return Ok(Spanned { node: Statement::Let { name, mutable, type_expr, value }, span: start..self.previous_span().end });
+        }
+
+        if self.match_token(Token::KwWhile) {
+            let condition = self.parse_expr()?;
+            let body = self.parse_block()?;
+            return Ok(Spanned { node: Statement::While { condition, body }, span: start..self.previous_span().end });
         }
 
         if self.match_token(Token::KwSync) {

@@ -103,12 +103,17 @@ pub struct Block {
 pub enum Statement {
     Let {
         name: String,
+        mutable: bool,
         type_expr: Option<TypeExpr>,
         value: Expr,
     },
     Assignment {
         target: String,
         value: Expr,
+    },
+    While {
+        condition: Expr,
+        body: Block,
     },
     Expr(Expr),
     Sync(Block),

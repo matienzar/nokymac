@@ -22,6 +22,12 @@ struct FnSignature {
     return_type: TypeExpr,
 }
 
+#[derive(Clone)]
+struct VarBinding {
+    ty: TypeExpr,
+    mutable: bool,
+}
+
 impl TypeChecker {
     pub fn new() -> Self {
         Self {
@@ -62,7 +68,7 @@ impl TypeChecker {
     }
 
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
-        let mut local_env: HashMap<String, TypeExpr> = HashMap::new();
+        let mut local_env: HashMap<String, VarBinding> = HashMap::new();
 
         for param in &f.params {
             let mut ty = param.type_expr.clone();
@@ -73,7 +79,7 @@ impl TypeChecker {
                 }
             }
 
-            local_env.insert(param.name.clone(), ty);
+            local_env.insert(param.name.clone(), VarBinding { ty, mutable: false });
         }
 
         let expected_ret = f.return_type.clone().unwrap_or(TypeExpr::Simple {
@@ -82,9 +88,10 @@ impl TypeChecker {
             generics: vec![],
         });
 
-        local_env.insert("normalize".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
-        local_env.insert("compute".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
-        local_env.insert("calculate_metrics".into(), TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] });
+        let fn_ty = TypeExpr::Simple { qualifier: None, name: "Fn".into(), generics: vec![] };
+        local_env.insert("normalize".into(), VarBinding { ty: fn_ty.clone(), mutable: false });
+        local_env.insert("compute".into(), VarBinding { ty: fn_ty.clone(), mutable: false });
+        local_env.insert("calculate_metrics".into(), VarBinding { ty: fn_ty, mutable: false });
 
         self.check_block(&f.body, &mut local_env, &expected_ret)?;
 
@@ -94,7 +101,7 @@ impl TypeChecker {
     fn check_block(
         &self,
         block: &Block,
-        env: &mut HashMap<String, TypeExpr>,
+        env: &mut HashMap<String, VarBinding>,
         fn_return_type: &TypeExpr,
     ) -> Result<TypeExpr, TypeError> {
         let mut last_type = TypeExpr::Simple {
@@ -105,12 +112,57 @@ impl TypeChecker {
 
         for stmt in &block.statements {
             match &stmt.node {
-                Statement::Let { name, value, type_expr } => {
+                Statement::Let { name, mutable, value, type_expr } => {
                     let inferred_type = self.infer_expr(value, env, fn_return_type, &stmt.span)?;
                     if let Some(declared_type) = type_expr {
                         self.expect_type(declared_type, &inferred_type, &stmt.span)?;
                     }
-                    env.insert(name.clone(), inferred_type);
+                    env.insert(name.clone(), VarBinding {
+                        ty: inferred_type,
+                        mutable: *mutable,
+                    });
+                    last_type = TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unit".into(),
+                        generics: vec![],
+                    };
+                }
+                Statement::Assignment { target, value } => {
+                    let binding = env.get(target).cloned().ok_or_else(|| TypeError {
+                        message: format!("Variable no declarada: '{}'", target),
+                        span: stmt.span.clone(),
+                    })?;
+
+                    if !binding.mutable {
+                        return Err(TypeError {
+                            message: format!(
+                                "Error de inmutabilidad: no se puede reasignar la variable inmutable '{}'. Declárala con 'let mut {}' si necesita mutar.",
+                                target, target
+                            ),
+                            span: stmt.span.clone(),
+                        });
+                    }
+
+                    let val_type = self.infer_expr(value, env, fn_return_type, &stmt.span)?;
+                    self.expect_type(&binding.ty, &val_type, &stmt.span)?;
+                    last_type = TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unit".into(),
+                        generics: vec![],
+                    };
+                }
+                Statement::While { condition, body } => {
+                    let cond_type = self.infer_expr(condition, env, fn_return_type, &stmt.span)?;
+                    let bool_type = TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Bool".into(),
+                        generics: vec![],
+                    };
+                    self.expect_type(&bool_type, &cond_type, &stmt.span)?;
+
+                    let mut loop_env = env.clone();
+                    self.check_block(body, &mut loop_env, fn_return_type)?;
+
                     last_type = TypeExpr::Simple {
                         qualifier: None,
                         name: "Unit".into(),
@@ -140,16 +192,41 @@ impl TypeChecker {
                 Statement::Expr(expr) => {
                     last_type = self.infer_expr(expr, env, fn_return_type, &stmt.span)?;
                 }
-                _ => {}
             }
         }
         Ok(last_type)
     }
 
-    fn verify_spawn_captures(&self, expr: &Expr, env: &HashMap<String, TypeExpr>, span: &Span) -> Result<(), TypeError> {
+    fn verify_block_spawn_captures(&self, block: &Block, env: &HashMap<String, VarBinding>) -> Result<(), TypeError> {
+        for stmt in &block.statements {
+            match &stmt.node {
+                Statement::Expr(e)
+                | Statement::Let { value: e, .. }
+                | Statement::Assignment { value: e, .. }
+                | Statement::Return(Some(e))
+                | Statement::Spawn(e) => {
+                    self.verify_spawn_captures(e, env, &stmt.span)?;
+                }
+                Statement::Sync(inner) => {
+                    self.verify_block_spawn_captures(inner, env)?;
+                }
+                Statement::While { condition, body } => {
+                    self.verify_spawn_captures(condition, env, &stmt.span)?;
+                    self.verify_block_spawn_captures(body, env)?;
+                }
+                Statement::Return(None) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_spawn_captures(&self, expr: &Expr, env: &HashMap<String, VarBinding>, span: &Span) -> Result<(), TypeError> {
         match expr {
             Expr::Variable(name) => {
-                if let Some(TypeExpr::Simple { qualifier: Some(LinearQualifier::Borrow), .. }) = env.get(name) {
+                if let Some(VarBinding {
+                    ty: TypeExpr::Simple { qualifier: Some(LinearQualifier::Borrow), .. },
+                    ..
+                }) = env.get(name) {
                     return Err(TypeError {
                         message: format!("Concurrencia Share-Nothing violada: la variable '{}' es prestada (borrow) y un hilo (spawn) no puede capturarla.", name),
                         span: span.clone(),
@@ -174,17 +251,9 @@ impl TypeChecker {
             Expr::Unary { operand, .. } => self.verify_spawn_captures(operand, env, span)?,
             Expr::If { condition, then_branch, else_branch } => {
                 self.verify_spawn_captures(condition, env, span)?;
-                for stmt in &then_branch.statements {
-                    if let Statement::Expr(e) | Statement::Let { value: e, .. } | Statement::Return(Some(e)) = &stmt.node {
-                        self.verify_spawn_captures(e, env, &stmt.span)?;
-                    }
-                }
+                self.verify_block_spawn_captures(then_branch, env)?;
                 if let Some(else_b) = else_branch {
-                    for stmt in &else_b.statements {
-                        if let Statement::Expr(e) | Statement::Let { value: e, .. } | Statement::Return(Some(e)) = &stmt.node {
-                            self.verify_spawn_captures(e, env, &stmt.span)?;
-                        }
-                    }
+                    self.verify_block_spawn_captures(else_b, env)?;
                 }
             }
             Expr::StructInit { fields, .. } => {
@@ -192,6 +261,7 @@ impl TypeChecker {
                     self.verify_spawn_captures(val_expr, env, span)?;
                 }
             }
+            Expr::Block(b) => self.verify_block_spawn_captures(b, env)?,
             _ => {}
         }
         Ok(())
@@ -200,7 +270,7 @@ impl TypeChecker {
     fn infer_expr(
         &self,
         expr: &Expr,
-        env: &HashMap<String, TypeExpr>,
+        env: &HashMap<String, VarBinding>,
         fn_return_type: &TypeExpr,
         span: &Span,
     ) -> Result<TypeExpr, TypeError> {
@@ -211,7 +281,7 @@ impl TypeChecker {
             Expr::Literal(Literal::String(_)) => Ok(TypeExpr::Simple { qualifier: None, name: "String".into(), generics: vec![] }),
 
             Expr::Variable(name) => {
-                env.get(name).cloned().ok_or_else(|| TypeError {
+                env.get(name).map(|b| b.ty.clone()).ok_or_else(|| TypeError {
                     message: format!("Variable no declarada: '{}'", name),
                     span: span.clone(),
                 })
@@ -258,6 +328,26 @@ impl TypeChecker {
                 }
 
                 Ok(then_type)
+            }
+
+            Expr::Unary { op, operand } => {
+                let op_type = self.infer_expr(operand, env, fn_return_type, span)?;
+                match op {
+                    UnaryOp::Not => {
+                        let bool_type = TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] };
+                        self.expect_type(&bool_type, &op_type, span)?;
+                        Ok(bool_type)
+                    }
+                    UnaryOp::Neg => {
+                        match &op_type {
+                            TypeExpr::Simple { name, .. } if name == "Int" || name == "Float" => Ok(op_type),
+                            _ => Err(TypeError {
+                                message: format!("El operador unario '-' solo aplica a Int o Float, encontrado {:?}", op_type),
+                                span: span.clone(),
+                            }),
+                        }
+                    }
+                }
             }
 
             Expr::Binary { op, left, right } => {

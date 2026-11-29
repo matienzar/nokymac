@@ -1,4 +1,4 @@
-use crate::frontend::ast::{BinaryOp, Literal};
+use crate::frontend::ast::{BinaryOp, Literal, UnaryOp};
 use crate::ir::*;
 use std::collections::HashMap;
 
@@ -14,6 +14,20 @@ pub enum Value {
         fields: HashMap<String, Value>,
     },
     Unit,
+}
+
+enum BlockFlow {
+    Next(Value),
+    Return(Value),
+}
+
+macro_rules! eval_val {
+    ($self:expr, $expr:expr) => {
+        match $self.eval_expr($expr)? {
+            BlockFlow::Next(v) => v,
+            BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
+        }
+    };
 }
 
 pub struct VirtualMachine {
@@ -42,25 +56,43 @@ impl VirtualMachine {
             }
         }
 
-        self.execute_block(&func.body)
+        match self.execute_block(&func.body)? {
+            BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
+        }
     }
 
-    fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<Value, String> {
+    fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<BlockFlow, String> {
         let mut last_val = Value::Unit;
         for stmt in stmts {
             match stmt {
                 IrStmt::Let { name, value } => {
-                    let val = self.eval_expr(value)?;
+                    let val = eval_val!(self, value);
                     self.env.insert(name.clone(), val);
                     last_val = Value::Unit;
                 }
                 IrStmt::Assign { target, value } => {
-                    let val = self.eval_expr(value)?;
+                    let val = eval_val!(self, value);
                     self.env.insert(target.clone(), val);
                     last_val = Value::Unit;
                 }
+                IrStmt::While { condition, body } => {
+                    loop {
+                        let cond_val = eval_val!(self, condition);
+                        match cond_val {
+                            Value::Bool(true) => {
+                                match self.execute_block(body)? {
+                                    BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
+                                    BlockFlow::Next(_) => {}
+                                }
+                            }
+                            Value::Bool(false) => break,
+                            _ => return Err("La condición de 'while' no evaluó a Bool".into()),
+                        }
+                    }
+                    last_val = Value::Unit;
+                }
                 IrStmt::Expr(expr) => {
-                    last_val = self.eval_expr(expr)?;
+                    last_val = eval_val!(self, expr);
                 }
                 IrStmt::Drop(name) => {
                     println!("  [VM-MEM] Liberando memoria (Drop): {}", name);
@@ -72,22 +104,26 @@ impl VirtualMachine {
                     last_val = Value::Unit;
                 }
                 IrStmt::Return(opt_expr) => {
-                    return match opt_expr {
-                        Some(expr) => self.eval_expr(expr),
-                        None => Ok(Value::Unit),
+                    let ret_val = match opt_expr {
+                        Some(expr) => eval_val!(self, expr),
+                        None => Value::Unit,
                     };
+                    return Ok(BlockFlow::Return(ret_val));
                 }
                 IrStmt::Spawn(expr) => {
                     println!("  [VM-THREAD] Lanzando fibra concurrente aislada...");
-                    self.eval_expr(expr)?;
+                    let _ = eval_val!(self, expr);
                     last_val = Value::Unit;
                 }
                 IrStmt::Sync(inner) => {
-                    last_val = self.execute_block(inner)?;
+                    match self.execute_block(inner)? {
+                        BlockFlow::Return(v) => return Ok(BlockFlow::Return(v)),
+                        BlockFlow::Next(v) => last_val = v,
+                    }
                 }
                 IrStmt::Assert { condition, message } => {
                     println!("  [VM-CONTRACT] Evaluando contrato...");
-                    let val = self.eval_expr(condition)?;
+                    let val = eval_val!(self, condition);
                     if let Value::Bool(b) = val {
                         if !b {
                             return Err(format!("VIOLACIÓN DE CONTRATO: {}", message));
@@ -100,43 +136,45 @@ impl VirtualMachine {
                 }
             }
         }
-        Ok(last_val)
+        Ok(BlockFlow::Next(last_val))
     }
 
-    fn eval_expr(&mut self, expr: &IrExpr) -> Result<Value, String> {
+    fn eval_expr(&mut self, expr: &IrExpr) -> Result<BlockFlow, String> {
         match expr {
-            IrExpr::Literal(Literal::Int(v)) => Ok(Value::Int(*v)),
-            IrExpr::Literal(Literal::Float(v)) => Ok(Value::Float(*v)),
-            IrExpr::Literal(Literal::Bool(v)) => Ok(Value::Bool(*v)),
-            IrExpr::Literal(Literal::String(v)) => Ok(Value::String(v.clone())),
+            IrExpr::Literal(Literal::Int(v)) => Ok(BlockFlow::Next(Value::Int(*v))),
+            IrExpr::Literal(Literal::Float(v)) => Ok(BlockFlow::Next(Value::Float(*v))),
+            IrExpr::Literal(Literal::Bool(v)) => Ok(BlockFlow::Next(Value::Bool(*v))),
+            IrExpr::Literal(Literal::String(v)) => Ok(BlockFlow::Next(Value::String(v.clone()))),
 
             IrExpr::Var(name) => {
-                self.env.get(name).cloned().ok_or_else(|| format!("Variable no encontrada en VM: {}", name))
+                let val = self.env.get(name).cloned().ok_or_else(|| format!("Variable no encontrada en VM: {}", name))?;
+                Ok(BlockFlow::Next(val))
             }
             IrExpr::Move(name) => {
                 println!("  [VM-MEM] Movimiento destructivo (Move in-place): {}", name);
-                self.env.remove(name).ok_or_else(|| format!("Variable vacía en Move: {}", name))
+                let val = self.env.remove(name).ok_or_else(|| format!("Variable vacía en Move: {}", name))?;
+                Ok(BlockFlow::Next(val))
             }
             IrExpr::StructInit { name, fields } => {
                 let mut eval_fields = HashMap::new();
                 for (field_name, field_expr) in fields {
-                    let val = self.eval_expr(field_expr)?;
+                    let val = eval_val!(self, field_expr);
                     eval_fields.insert(field_name.clone(), val);
                 }
-                Ok(Value::Struct {
+                Ok(BlockFlow::Next(Value::Struct {
                     name: name.clone(),
                     fields: eval_fields,
-                })
+                }))
             }
             IrExpr::If { condition, then_branch, else_branch } => {
-                let cond_val = self.eval_expr(condition)?;
+                let cond_val = eval_val!(self, condition);
                 match cond_val {
                     Value::Bool(true) => self.execute_block(then_branch),
                     Value::Bool(false) => {
                         if let Some(else_b) = else_branch {
                             self.execute_block(else_b)
                         } else {
-                            Ok(Value::Unit)
+                            Ok(BlockFlow::Next(Value::Unit))
                         }
                     }
                     _ => Err("La condición de 'if' no evaluó a Bool".into()),
@@ -150,7 +188,7 @@ impl VirtualMachine {
 
                 let mut eval_args = Vec::new();
                 for arg in args {
-                    eval_args.push(self.eval_expr(arg)?);
+                    eval_args.push(eval_val!(self, arg));
                 }
 
                 // --- MAGIA: STACK FRAMES PARA LLAMADAS A FUNCIONES DE USUARIO ---
@@ -170,11 +208,13 @@ impl VirtualMachine {
                     
                     // 4. Restauramos el estado padre y devolvemos el valor
                     self.env = parent_env;
-                    return result;
+                    return match result? {
+                        BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(BlockFlow::Next(v)),
+                    };
                 }
 
                 // Fallback a funciones Nativas mockeadas
-                match func_name.as_str() {
+                let native_val = match func_name.as_str() {
                     "calculate_metrics" => {
                         println!("  [VM-NATIVE] calculate_metrics() ejecutado en background.");
                         Ok(Value::Unit)
@@ -194,23 +234,35 @@ impl VirtualMachine {
                         }
                     }
                     _ => Err(format!("Función no encontrada (ni usuario ni nativa): {}", func_name)),
-                }
+                }?;
+                Ok(BlockFlow::Next(native_val))
             }
             IrExpr::FieldAccess { base, field } => {
-                let base_val = self.eval_expr(base)?;
-                match (base_val, field.as_str()) {
+                let base_val = eval_val!(self, base);
+                let val = match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
                     (Value::Struct { name, fields }, f) => {
                         fields.get(f).cloned().ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name))
                     }
                     _ => Err(format!("Acceso a campo '{}' no soportado en este tipo", field)),
-                }
+                }?;
+                Ok(BlockFlow::Next(val))
+            }
+            IrExpr::Unary { op, operand } => {
+                let val = eval_val!(self, operand);
+                let res = match (op, val) {
+                    (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                    (UnaryOp::Neg, Value::Int(i)) => Ok(Value::Int(-i)),
+                    (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
+                    _ => Err(format!("Operador unario {:?} no soportado para este valor", op)),
+                }?;
+                Ok(BlockFlow::Next(res))
             }
             IrExpr::Binary { op, left, right } => {
-                let l_val = self.eval_expr(left)?;
-                let r_val = self.eval_expr(right)?;
+                let l_val = eval_val!(self, left);
+                let r_val = eval_val!(self, right);
 
-                match (op, l_val, r_val) {
+                let res = match (op, l_val, r_val) {
                     (BinaryOp::Add, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l + r)),
                     (BinaryOp::Sub, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l - r)),
                     (BinaryOp::Mul, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l * r)),
@@ -233,9 +285,9 @@ impl VirtualMachine {
                     (BinaryOp::Eq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l == r)),
                     (BinaryOp::Neq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l != r)),
                     _ => Err(format!("Operador binario {:?} no soportado", op)),
-                }
+                }?;
+                Ok(BlockFlow::Next(res))
             }
-            _ => Err(format!("Expresión no soportada por la VM actual: {:?}", expr)),
         }
     }
 }

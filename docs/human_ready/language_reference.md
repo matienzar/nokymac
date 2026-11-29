@@ -11,10 +11,13 @@ Nokyma es un lenguaje estático, fuertemente tipado y orientado a expresiones, d
 - `Unit`: Representa la ausencia de valor (equivalente a `void`).
 
 ## 2. Variables y Mutabilidad
-Las variables se declaran con `let` y son **inmutables por defecto**. El sombreado (*shadowing*) está permitido para transformaciones sucesivas.
+Las variables se declaran con `let` y son **inmutables por defecto**. Para permitir la reasignación explícita debe usarse `let mut`. El sombreado (*shadowing*) está permitido para transformaciones sucesivas.
 ```nokyma
 let x = 10
-let x = x + 5 // Legal: crea una nueva variable consumiendo la anterior
+let x = x + 5     // Legal: shadowing creando una nueva variable
+let mut acc = 0
+acc = acc + x     // Legal: 'acc' fue declarada como mutable
+// x = 20         // Error de compilación: Error de inmutabilidad
 ```
 
 ## 3. Calificadores Lineales (Propiedad)
@@ -22,10 +25,15 @@ En la firma de las funciones, los argumentos complejos deben declarar su propied
 - `unique`: El que llama cede la propiedad. La función consumirá la variable destructivamente. Puede pasarse a hilos (`spawn`).
 - `borrow`: Préstamo de solo lectura. No puede escapar del hilo actual.
 
-## 4. Estructuras de Control (Expresiones)
-Nokyma está orientado a expresiones. Un `if/else` devuelve un valor, lo que permite asignaciones directas.
+## 4. Estructuras de Control (Expresiones y Bucles)
+Nokyma está orientado a expresiones. Un `if/else` devuelve un valor, lo que permite asignaciones directas. Para iteración controlada por condición booleana se usa `while`:
 ```nokyma
 let estado = if data.length > 0 { "valido" } else { "invalido" }
+
+let mut i = 0
+while i < 5 {
+    i = i + 1
+}
 ```
 
 ## 5. El Operador Pipeline (`|>`)
