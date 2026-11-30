@@ -107,6 +107,7 @@ impl NetCapData {
 pub enum NativeHandle {
     FsCap(Arc<FsCapData>),
     NetCap(Arc<NetCapData>),
+    Matrix(super::tensor::MatrixData),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -121,6 +122,7 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::NetCap(c) => {
                 write!(f, "NetCap({} endpoints)", c.allowed_endpoints.len())
             }
+            NativeHandle::Matrix(m) => write!(f, "Matrix({}x{})", m.rows, m.cols),
         }
     }
 }

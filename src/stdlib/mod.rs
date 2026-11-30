@@ -2,6 +2,7 @@ pub mod caps;
 pub mod core;
 pub mod crypto;
 pub mod security;
+pub mod tensor;
 
 use crate::frontend::ast::{LinearQualifier, TypeExpr, Variant};
 use crate::runtime::vm::{MemoryStats, Value, VmLimits};
@@ -48,7 +49,7 @@ pub fn t_list(inner: TypeExpr) -> TypeExpr {
 
 /// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
 pub fn builtin_opaque_types() -> &'static [&'static str] {
-    &["FsCap", "NetCap"]
+    &["FsCap", "NetCap", "Matrix"]
 }
 
 /// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
@@ -171,23 +172,123 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String"), t_simple("String"), t_simple("Int")],
             return_type: t_simple("EnvelopeResult"),
         },
+        // Motor Matricial 2D Contiguo + Perceus In-Place (Hito 2.3)
+        StdlibSignature {
+            name: "matrix_zeros",
+            params: vec![t_simple("Int"), t_simple("Int")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_fill",
+            params: vec![t_simple("Int"), t_simple("Int"), t_simple("Float")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_identity",
+            params: vec![t_simple("Int")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_from_list",
+            params: vec![t_simple("Int"), t_simple("Int"), t_list(t_simple("Float"))],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_to_list",
+            params: vec![t_borrow("Matrix")],
+            return_type: t_list(t_simple("Float")),
+        },
+        StdlibSignature {
+            name: "matrix_rows",
+            params: vec![t_borrow("Matrix")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "matrix_cols",
+            params: vec![t_borrow("Matrix")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "matrix_get",
+            params: vec![t_borrow("Matrix"), t_simple("Int"), t_simple("Int")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "matrix_set",
+            params: vec![
+                t_unique("Matrix"),
+                t_simple("Int"),
+                t_simple("Int"),
+                t_simple("Float"),
+            ],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_scale",
+            params: vec![t_unique("Matrix"), t_simple("Float")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_relu",
+            params: vec![t_unique("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_add",
+            params: vec![t_unique("Matrix"), t_borrow("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_sub",
+            params: vec![t_unique("Matrix"), t_borrow("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_hadamard",
+            params: vec![t_unique("Matrix"), t_borrow("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_matmul",
+            params: vec![t_borrow("Matrix"), t_borrow("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_transpose",
+            params: vec![t_borrow("Matrix")],
+            return_type: t_unique("Matrix"),
+        },
+        StdlibSignature {
+            name: "matrix_sum",
+            params: vec![t_borrow("Matrix")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "matrix_dot",
+            params: vec![t_borrow("Matrix"), t_borrow("Matrix")],
+            return_type: t_simple("Float"),
+        },
     ]
 }
 
 /// Despachador central de llamadas nativas compartido por `BytecodeVm` y `VirtualMachine` (IR).
+/// Recibe `eval_args` por valor para preservar `Arc::strong_count == 1` en movimientos Perceus.
 pub fn call_stdlib(
     func_name: &str,
-    eval_args: &[Value],
-    _stats: &mut MemoryStats,
-    _limits: &VmLimits,
+    eval_args: Vec<Value>,
+    stats: &mut MemoryStats,
+    limits: &VmLimits,
 ) -> Result<Value, String> {
-    if let Some(res) = core::try_call(func_name, eval_args) {
+    if let Some(res) = core::try_call(func_name, &eval_args) {
         return res;
     }
-    if let Some(res) = caps::try_call_caps(func_name, eval_args) {
+    if let Some(res) = caps::try_call_caps(func_name, &eval_args) {
         return res;
     }
-    if let Some(res) = security::try_call_security(func_name, eval_args) {
+    if let Some(res) = security::try_call_security(func_name, &eval_args) {
+        return res;
+    }
+    if let Some(res) = tensor::try_call_tensor(func_name, eval_args, stats, limits) {
         return res;
     }
 

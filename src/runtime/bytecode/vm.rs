@@ -200,6 +200,10 @@ impl BytecodeVm {
                         .ok_or_else(|| "Underflow de pila en GET_FIELD".to_string())?;
                     let val = match (base_val, field.as_str()) {
                         (Value::Tensor(v), "length") => Ok(Value::Int(v)),
+                        (
+                            Value::Handle(crate::stdlib::caps::NativeHandle::Matrix(m)),
+                            "length",
+                        ) => Ok(Value::Int((m.rows * m.cols) as i64)),
                         (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
                         (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
                         (Value::Struct { name, fields }, f) => fields
@@ -356,7 +360,7 @@ impl BytecodeVm {
                     } else {
                         let native_val = builtins::call_builtin(
                             name,
-                            &eval_args,
+                            eval_args,
                             &mut self.stats,
                             &self.limits,
                         )?;

@@ -2,7 +2,7 @@ use super::{MemoryStats, Value, VmLimits};
 
 pub(crate) fn call_builtin(
     func_name: &str,
-    eval_args: &[Value],
+    eval_args: Vec<Value>,
     stats: &mut MemoryStats,
     limits: &VmLimits,
 ) -> Result<Value, String> {

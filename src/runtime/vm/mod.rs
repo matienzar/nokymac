@@ -458,13 +458,16 @@ impl VirtualMachine {
                 }
 
                 let native_val =
-                    builtins::call_builtin(&func_name, &eval_args, &mut self.stats, &self.limits)?;
+                    builtins::call_builtin(&func_name, eval_args, &mut self.stats, &self.limits)?;
                 Ok(BlockFlow::Next(native_val))
             }
             IrExpr::FieldAccess { base, field } => {
                 let base_val = eval_val!(self, base);
                 let val = match (base_val, field.as_str()) {
                     (Value::Tensor(v), "length") => Ok(Value::Int(v)),
+                    (Value::Handle(NativeHandle::Matrix(m)), "length") => {
+                        Ok(Value::Int((m.rows * m.cols) as i64))
+                    }
                     (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
                     (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
                     (Value::Struct { name, fields }, f) => fields

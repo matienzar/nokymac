@@ -44,6 +44,7 @@ impl TypeChecker {
                         name: struct_name, ..
                     } => {
                         if (struct_name == "Tensor"
+                            || struct_name == "Matrix"
                             || struct_name == "String"
                             || struct_name == "List")
                             && field == "length"
