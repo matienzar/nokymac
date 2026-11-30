@@ -1,6 +1,9 @@
 pub mod caps;
 pub mod core;
 pub mod crypto;
+pub mod fs;
+pub mod json;
+pub mod kv_tx;
 pub mod security;
 pub mod tensor;
 
@@ -49,7 +52,7 @@ pub fn t_list(inner: TypeExpr) -> TypeExpr {
 
 /// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
 pub fn builtin_opaque_types() -> &'static [&'static str] {
-    &["FsCap", "NetCap", "Matrix"]
+    &["FsCap", "NetCap", "Matrix", "KvStore", "KvTx"]
 }
 
 /// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
@@ -74,6 +77,7 @@ pub fn all_builtin_names() -> Vec<&'static str> {
     let mut names = vec![
         "print",
         "to_string",
+        "json_stringify",
         "to_int",
         "to_float",
         "channel",
@@ -268,6 +272,139 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("Matrix"), t_borrow("Matrix")],
             return_type: t_simple("Float"),
         },
+        // Ficheros Sandboxed con FsCap (Hito 2.4)
+        StdlibSignature {
+            name: "fs_write_text",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "fs_append_text",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "fs_read_text",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "fs_exists",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "fs_delete",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "fs_list_dir",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_list(t_simple("String")),
+        },
+        // JSON Canónico Determinista (Hito 2.4)
+        StdlibSignature {
+            name: "json_valid",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "json_canonicalize",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "json_has_key",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "json_get_str",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "json_get_int",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "json_get_float",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "json_get_bool",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        // Transacciones Lineales con Rollback Automático en Drop (Hito 2.4)
+        StdlibSignature {
+            name: "kv_open",
+            params: vec![],
+            return_type: t_simple("KvStore"),
+        },
+        StdlibSignature {
+            name: "kv_get",
+            params: vec![t_borrow("KvStore"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "kv_has",
+            params: vec![t_borrow("KvStore"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "kv_len",
+            params: vec![t_borrow("KvStore")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "kv_commit_count",
+            params: vec![t_borrow("KvStore")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "kv_rollback_count",
+            params: vec![t_borrow("KvStore")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "kv_begin",
+            params: vec![t_borrow("KvStore")],
+            return_type: t_unique("KvTx"),
+        },
+        StdlibSignature {
+            name: "kv_tx_put",
+            params: vec![t_unique("KvTx"), t_simple("String"), t_simple("String")],
+            return_type: t_unique("KvTx"),
+        },
+        StdlibSignature {
+            name: "kv_tx_delete",
+            params: vec![t_unique("KvTx"), t_simple("String")],
+            return_type: t_unique("KvTx"),
+        },
+        StdlibSignature {
+            name: "kv_commit",
+            params: vec![t_unique("KvTx")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "kv_rollback",
+            params: vec![t_unique("KvTx")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "kv_save_snapshot",
+            params: vec![t_borrow("KvStore"), t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "kv_load_snapshot",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("KvStore"),
+        },
     ]
 }
 
@@ -288,8 +425,23 @@ pub fn call_stdlib(
     if let Some(res) = security::try_call_security(func_name, &eval_args) {
         return res;
     }
-    if let Some(res) = tensor::try_call_tensor(func_name, eval_args, stats, limits) {
+    if let Some(res) = fs::try_call_fs(func_name, &eval_args, limits) {
         return res;
+    }
+    if let Some(res) = json::try_call_json(func_name, &eval_args) {
+        return res;
+    }
+    if func_name.starts_with("kv_") {
+        if let Some(res) = kv_tx::try_call_kv(func_name, eval_args) {
+            return res;
+        }
+        return Err(format!("Función kv desconocida: {}", func_name));
+    }
+    if func_name.starts_with("matrix_") {
+        if let Some(res) = tensor::try_call_tensor(func_name, eval_args, stats, limits) {
+            return res;
+        }
+        return Err(format!("Función matrix desconocida: {}", func_name));
     }
 
     Err(format!(

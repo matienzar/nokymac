@@ -45,11 +45,12 @@ impl TypeChecker {
                         .map(|_| Self::simple_type("Unit")),
                 )
             }
-            "to_string" => {
+            "to_string" | "json_stringify" => {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'to_string(valor)' espera 1 argumento, se pasaron {}",
+                            "'{}' espera 1 argumento, se pasaron {}",
+                            func_name,
                             args.len()
                         ),
                         span: span.clone(),

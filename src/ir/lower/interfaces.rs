@@ -28,6 +28,8 @@ impl MethodResolver {
         }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
+        res.fn_return_types
+            .insert("json_stringify".into(), "String".into());
         res.fn_return_types.insert("to_int".into(), "Int".into());
         res.fn_return_types
             .insert("to_float".into(), "Float".into());

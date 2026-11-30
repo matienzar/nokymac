@@ -108,6 +108,8 @@ pub enum NativeHandle {
     FsCap(Arc<FsCapData>),
     NetCap(Arc<NetCapData>),
     Matrix(super::tensor::MatrixData),
+    KvStore(super::kv_tx::KvStoreHandle),
+    KvTx(super::kv_tx::KvTxHandle),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -123,6 +125,8 @@ impl fmt::Debug for NativeHandle {
                 write!(f, "NetCap({} endpoints)", c.allowed_endpoints.len())
             }
             NativeHandle::Matrix(m) => write!(f, "Matrix({}x{})", m.rows, m.cols),
+            NativeHandle::KvStore(_) => write!(f, "KvStore(<open>)"),
+            NativeHandle::KvTx(_) => write!(f, "KvTx(<active>)"),
         }
     }
 }
