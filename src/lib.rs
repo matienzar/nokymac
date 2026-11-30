@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod stdlib;
 
 pub mod frontend {
     pub mod ast;

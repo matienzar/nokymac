@@ -36,6 +36,14 @@ impl Parser {
                 node: TopLevelDecl::Import(self.parse_import_decl()?),
                 span: start..self.previous_span().end,
             }),
+            Some(Token::KwInterface) => Ok(Spanned {
+                node: TopLevelDecl::Interface(self.parse_interface_decl()?),
+                span: start..self.previous_span().end,
+            }),
+            Some(Token::KwImpl) => Ok(Spanned {
+                node: TopLevelDecl::Impl(self.parse_impl_decl()?),
+                span: start..self.previous_span().end,
+            }),
             Some(Token::KwType) => Ok(Spanned {
                 node: TopLevelDecl::Type(self.parse_type_decl()?),
                 span: start..self.previous_span().end,
@@ -53,7 +61,7 @@ impl Parser {
                 span: start..self.previous_span().end,
             }),
             _ => Err(ParseError {
-                message: "Se esperaba 'import', 'type', 'fn', 'task' o 'struct'".into(),
+                message: "Se esperaba 'import', 'interface', 'impl', 'type', 'fn', 'task' o 'struct'".into(),
                 span: self.current_span(),
             }),
         }

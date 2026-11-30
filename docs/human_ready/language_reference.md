@@ -128,3 +128,21 @@ Funciones integradas disponibles en todo programa Nokyma (con tipado estático v
 - `to_float(valor) -> Float`: convierte `Float`, `Int` o `String` numérico a `Float`.
 - `channel() -> Channel[T]`, `send(canal, valor) -> Unit`, `recv(canal) -> T`: primitivas de comunicación Share-Nothing entre hilos.
 
+## 12. Interfaces (`interface` / `impl`) y Herencia Liskov de Contratos
+Las interfaces declaran contratos estructurales explícitos usando el tipo abstracto `Self` y cláusulas `requires`/`ensures`. Cada bloque `impl Interfaz for Tipo` es validado en compilación (cobertura completa de métodos, aridad, tipos y calificadores `unique`/`borrow`), **hereda automáticamente los contratos de la interfaz**, y se resuelve por despacho estático (cero coste de vtable) admitiendo `instancia.metodo(...)`, `Tipo::metodo(instancia, ...)` y `instancia |> Tipo::metodo(...)`:
+```nokyma
+interface Validador {
+    fn validar(borrow self: Self, clave: String) -> Bool
+        requires clave.length > 0
+}
+
+struct ValidadorLocal { prefijo: String }
+
+impl Validador for ValidadorLocal {
+    fn validar(borrow self: Self, clave: String) -> Bool {
+        return clave.length >= self.prefijo.length
+    }
+}
+```
+
+

@@ -1,14 +1,16 @@
 #![allow(dead_code)]
 #![allow(unused_variables)]
 
+mod builtins_check;
 mod captures;
 mod expr;
+pub(crate) mod interfaces;
 mod linearity;
 mod match_check;
 mod stmt;
 
 use crate::frontend::ast::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct TypeError {
@@ -17,11 +19,12 @@ pub struct TypeError {
 }
 
 pub struct TypeChecker {
-    // Tabla de símbolos global (Funciones, Structs, Tipos Suma y Tipos Refinados)
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,
     pub(super) enums: HashMap<String, Vec<Variant>>,
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
+    pub(super) interfaces: HashMap<String, InterfaceDecl>,
+    pub(super) implemented_interfaces: HashSet<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -45,11 +48,24 @@ pub(super) struct VarBinding {
 
 impl TypeChecker {
     pub fn new() -> Self {
+        let mut functions = HashMap::new();
+        for sig in crate::stdlib::fixed_signatures() {
+            functions.insert(
+                sig.name.to_string(),
+                FnSignature {
+                    params: sig.params,
+                    return_type: sig.return_type,
+                },
+            );
+        }
+
         Self {
-            functions: HashMap::new(),
+            functions,
             structs: HashMap::new(),
             enums: HashMap::new(),
             refined_types: HashMap::new(),
+            interfaces: HashMap::new(),
+            implemented_interfaces: HashSet::new(),
         }
     }
 
@@ -94,7 +110,7 @@ impl TypeChecker {
     }
 
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
-        // Pasada 1: Registrar todas las firmas de funciones, tasks, structs, tipos suma y tipos refinados
+        // Pasada 1a: Registrar structs, tipos suma, tipos refinados, interfaces, funciones y tasks
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
@@ -140,6 +156,9 @@ impl TypeChecker {
                 TopLevelDecl::Struct(s) => {
                     self.structs.insert(s.name.clone(), s.fields.clone());
                 }
+                TopLevelDecl::Interface(iface) => {
+                    self.register_interface(iface, &decl.span)?;
+                }
                 TopLevelDecl::Type(t) => match &t.type_expr {
                     TypeExpr::Sum(variants) => {
                         self.enums.insert(t.name.clone(), variants.clone());
@@ -154,31 +173,61 @@ impl TypeChecker {
                         );
                     }
                 },
-                TopLevelDecl::Import(_) => {}
+                TopLevelDecl::Impl(_) | TopLevelDecl::Import(_) => {}
             }
         }
 
-        // Pasada 2a: Validar predicados `where` de tipos refinados
+        // Pasada 1b: Validar firmas de bloques `impl` (con todos los tipos e interfaces ya registrados)
+        let mut materialized_impls: Vec<(FnDecl, Span)> = Vec::new();
         for decl in &prog.declarations {
-            if let TopLevelDecl::Type(t) = &decl.node {
-                if let Some(ref pred) = t.refinement {
-                    let mut ref_env = HashMap::new();
-                    ref_env.insert(
-                        "value".into(),
-                        VarBinding {
-                            ty: t.type_expr.clone(),
-                            mutable: false,
-                            moved: false,
-                        },
-                    );
-                    let bool_ty = Self::simple_type("Bool");
-                    let pred_ty = self.infer_expr(pred, &mut ref_env, &bool_ty, 0, &decl.span)?;
-                    self.expect_type(&bool_ty, &pred_ty, &decl.span)?;
+            if let TopLevelDecl::Impl(imp) = &decl.node {
+                let methods = self.register_and_validate_impl(imp, &decl.span)?;
+                for m in methods {
+                    materialized_impls.push((m, decl.span.clone()));
                 }
             }
         }
 
-        // Pasada 2b: Chequear contratos y cuerpo de funciones y tasks
+        // Pasada 2a: Validar predicados `where` de tipos refinados y contratos de `interface`
+        for decl in &prog.declarations {
+            match &decl.node {
+                TopLevelDecl::Type(t) => {
+                    if let Some(ref pred) = t.refinement {
+                        let mut ref_env = Self::build_base_env(&[]);
+                        ref_env.insert(
+                            "value".into(),
+                            VarBinding {
+                                ty: t.type_expr.clone(),
+                                mutable: false,
+                                moved: false,
+                            },
+                        );
+                        let bool_ty = Self::simple_type("Bool");
+                        let pred_ty =
+                            self.infer_expr(pred, &mut ref_env, &bool_ty, 0, &decl.span)?;
+                        self.expect_type(&bool_ty, &pred_ty, &decl.span)?;
+                    }
+                }
+                TopLevelDecl::Interface(iface) => {
+                    for m in &iface.methods {
+                        let param_env = Self::build_base_env(&m.params);
+                        let expected_ret = m
+                            .return_type
+                            .clone()
+                            .unwrap_or_else(|| Self::simple_type("Unit"));
+                        self.check_contract_clauses(
+                            &m.contracts,
+                            &param_env,
+                            &expected_ret,
+                            &decl.span,
+                        )?;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Pasada 2b: Chequear contratos y cuerpo de funciones, tasks y métodos `impl`
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => self.check_fn(f, &decl.span)?,
@@ -187,10 +236,14 @@ impl TypeChecker {
             }
         }
 
+        for (mat_fn, span) in &materialized_impls {
+            self.check_fn(mat_fn, span)?;
+        }
+
         Ok(())
     }
 
-    fn collect_param_types(params: &[Param]) -> Vec<TypeExpr> {
+    pub(super) fn collect_param_types(params: &[Param]) -> Vec<TypeExpr> {
         params
             .iter()
             .map(|p| {
@@ -208,7 +261,7 @@ impl TypeChecker {
             .collect()
     }
 
-    fn build_base_env(params: &[Param]) -> HashMap<String, VarBinding> {
+    pub(super) fn build_base_env(params: &[Param]) -> HashMap<String, VarBinding> {
         let mut local_env: HashMap<String, VarBinding> = HashMap::new();
 
         for param in params {
@@ -234,18 +287,7 @@ impl TypeChecker {
         }
 
         let fn_ty = Self::simple_type("Fn");
-        for builtin in [
-            "normalize",
-            "compute",
-            "calculate_metrics",
-            "channel",
-            "send",
-            "recv",
-            "print",
-            "to_string",
-            "to_int",
-            "to_float",
-        ] {
+        for builtin in crate::stdlib::all_builtin_names() {
             local_env.insert(
                 builtin.into(),
                 VarBinding {
@@ -267,9 +309,7 @@ impl TypeChecker {
             .clone()
             .unwrap_or_else(|| Self::simple_type("Unit"));
 
-        // Validar estáticamente los contratos Design-by-Contract (requires / ensures)
-        self.check_contracts(f, &local_env, &expected_ret, fn_span)?;
-
+        self.check_contract_clauses(&f.contracts, &local_env, &expected_ret, fn_span)?;
         self.check_block(&f.body, &mut local_env, &expected_ret, 0)?;
 
         Ok(())
@@ -282,16 +322,16 @@ impl TypeChecker {
         Ok(())
     }
 
-    fn check_contracts(
+    pub(super) fn check_contract_clauses(
         &self,
-        f: &FnDecl,
+        contracts: &[ContractClause],
         param_env: &HashMap<String, VarBinding>,
         expected_ret: &TypeExpr,
         fn_span: &Span,
     ) -> Result<(), TypeError> {
         let bool_type = Self::simple_type("Bool");
 
-        for contract in &f.contracts {
+        for contract in contracts {
             match contract {
                 ContractClause::Requires(expr) => {
                     let mut req_env = param_env.clone();
@@ -347,8 +387,6 @@ impl TypeChecker {
             },
         ) = (&resolved_exp, &resolved_act)
         {
-            // Regla lineal estricta: una referencia prestada ('borrow') jamás puede
-            // promocionarse a propiedad exclusiva ('unique').
             if matches!(exp_qual, Some(LinearQualifier::Unique))
                 && matches!(act_qual, Some(LinearQualifier::Borrow))
             {

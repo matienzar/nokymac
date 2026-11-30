@@ -1,3 +1,4 @@
+use super::interfaces::mangle_method_name;
 use super::{TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
@@ -57,15 +58,16 @@ impl TypeChecker {
                             ),
                             span: span.clone(),
                         })?;
-                        let field_decl = fields.iter().find(|f| &f.name == field).ok_or_else(|| {
-                            TypeError {
-                                message: format!(
-                                    "El campo '{}' no existe en el struct '{}'",
-                                    field, struct_name
-                                ),
-                                span: span.clone(),
-                            }
-                        })?;
+                        let field_decl =
+                            fields.iter().find(|f| &f.name == field).ok_or_else(|| {
+                                TypeError {
+                                    message: format!(
+                                        "El campo '{}' no existe en el struct '{}'",
+                                        field, struct_name
+                                    ),
+                                    span: span.clone(),
+                                }
+                            })?;
                         Ok(field_decl.type_expr.clone())
                     }
                     _ => Err(TypeError {
@@ -129,47 +131,88 @@ impl TypeChecker {
                 member,
                 args,
             } => {
-                let variants = self.enums.get(type_name).ok_or_else(|| TypeError {
-                    message: format!("Tipo suma (ADT) no declarado: '{}'", type_name),
-                    span: span.clone(),
-                })?;
+                // 1. Si es una variante de un Tipo Suma (ADT) declarado
+                if let Some(variants) = self.enums.get(type_name) {
+                    if let Some(variant) = variants.iter().find(|v| &v.name == member) {
+                        let empty_args = Vec::new();
+                        let provided = args.as_ref().unwrap_or(&empty_args);
 
-                let variant = variants.iter().find(|v| &v.name == member).ok_or_else(|| {
-                    TypeError {
+                        if provided.len() != variant.parameters.len() {
+                            return Err(TypeError {
+                                message: format!(
+                                    "La variante '{}::{}' espera {} argumentos, pero se pasaron {}",
+                                    type_name,
+                                    member,
+                                    variant.parameters.len(),
+                                    provided.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+
+                        for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
+                            let arg_ty = self.infer_expr(
+                                arg_expr,
+                                env,
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            )?;
+                            self.expect_type(expected_ty, &arg_ty, span)?;
+                            if Self::is_unique_type(expected_ty) {
+                                self.consume_expr_if_unique(arg_expr, env, span)?;
+                            }
+                        }
+
+                        return Ok(Self::simple_type(type_name));
+                    }
+                }
+
+                // 2. Si es una llamada a método asociado / implementación de interfaz `Tipo::metodo(...)`
+                let mangled = mangle_method_name(type_name, member);
+                if let (Some(provided), Some(signature)) =
+                    (args.as_ref(), self.functions.get(&mangled).cloned())
+                {
+                    if provided.len() != signature.params.len() {
+                        return Err(TypeError {
+                            message: format!(
+                                "El método '{}::{}' espera {} argumentos, pero se pasaron {}",
+                                type_name,
+                                member,
+                                signature.params.len(),
+                                provided.len()
+                            ),
+                            span: span.clone(),
+                        });
+                    }
+                    for (arg_expr, expected_ty) in provided.iter().zip(&signature.params) {
+                        let arg_ty =
+                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        self.expect_type(expected_ty, &arg_ty, span)?;
+                        if Self::is_unique_type(expected_ty) {
+                            self.consume_expr_if_unique(arg_expr, env, span)?;
+                        }
+                    }
+                    return Ok(signature.return_type);
+                }
+
+                if self.enums.contains_key(type_name) {
+                    Err(TypeError {
                         message: format!(
-                            "La variante '{}' no existe en el tipo suma '{}'",
+                            "La variante o método '{}' no existe en el tipo '{}'",
                             member, type_name
                         ),
                         span: span.clone(),
-                    }
-                })?;
-
-                let empty_args = Vec::new();
-                let provided = args.as_ref().unwrap_or(&empty_args);
-
-                if provided.len() != variant.parameters.len() {
-                    return Err(TypeError {
+                    })
+                } else {
+                    Err(TypeError {
                         message: format!(
-                            "La variante '{}::{}' espera {} argumentos, pero se pasaron {}",
-                            type_name,
-                            member,
-                            variant.parameters.len(),
-                            provided.len()
+                            "Tipo suma o método asociado '{}::{}' no declarado",
+                            type_name, member
                         ),
                         span: span.clone(),
-                    });
+                    })
                 }
-
-                for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
-                    let arg_ty =
-                        self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                    self.expect_type(expected_ty, &arg_ty, span)?;
-                    if Self::is_unique_type(expected_ty) {
-                        self.consume_expr_if_unique(arg_expr, env, span)?;
-                    }
-                }
-
-                Ok(Self::simple_type(type_name))
             }
 
             Expr::Block(block) => {
@@ -377,12 +420,26 @@ impl TypeChecker {
             }
 
             Expr::Pipeline { left, right } => {
-                let left_ty = self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-
                 if let Expr::Call { callee, args } = &**right {
                     if let Expr::Variable(func_name) = &**callee {
-                        // Función de usuario invocada mediante pipeline `a |> f(b)` => `f(a, b)`
+                        let mut full_args = Vec::with_capacity(args.len() + 1);
+                        full_args.push((**left).clone());
+                        full_args.extend(args.iter().cloned());
+
+                        if let Some(res) = self.try_check_polymorphic_builtin(
+                            func_name,
+                            &full_args,
+                            env,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        ) {
+                            return res;
+                        }
+
                         if let Some(signature) = self.functions.get(func_name).cloned() {
+                            let left_ty =
+                                self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
                             if args.len() + 1 != signature.params.len() {
                                 return Err(TypeError {
                                     message: format!(
@@ -416,271 +473,97 @@ impl TypeChecker {
                             return Ok(signature.return_type);
                         }
 
-                        // Builtins nativos: `calculate_metrics` toma préstamo (no consume);
-                        // `normalize` y `compute` consumen `unique Tensor`.
-                        for arg_expr in args {
-                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                        }
-                        if func_name == "normalize" || func_name == "compute" {
-                            let unique_tensor = TypeExpr::Simple {
-                                qualifier: Some(LinearQualifier::Unique),
-                                name: "Tensor".into(),
-                                generics: vec![],
-                            };
-                            self.expect_type(&unique_tensor, &left_ty, span)?;
-                            self.consume_expr_if_unique(left, env, span)?;
-                        }
+                        return Err(TypeError {
+                            message: format!("Función no declarada en pipeline: '{}'", func_name),
+                            span: span.clone(),
+                        });
                     }
                 }
 
-                Ok(TypeExpr::Simple {
-                    qualifier: Some(LinearQualifier::Unique),
-                    name: "Tensor".into(),
-                    generics: vec![],
+                Err(TypeError {
+                    message: "El lado derecho de '|>' debe ser una llamada a función o método".into(),
+                    span: span.clone(),
                 })
             }
 
             Expr::Call { callee, args } => {
-                // Método mutable List.push(valor)
+                // 1. Llamadas con receptor `base.metodo(...)` (incluyendo `lista.push(...)`)
                 if let Expr::FieldAccess { base, field } = &**callee {
                     if field == "push" {
-                        let var_name = match &**base {
-                            Expr::Variable(n) => n,
-                            _ => {
-                                return Err(TypeError {
-                                    message: "'.push()' solo puede invocarse sobre una variable List mutable.".into(),
-                                    span: span.clone(),
-                                })
-                            }
-                        };
-                        let binding = env.get(var_name).cloned().ok_or_else(|| TypeError {
-                            message: format!("Variable no declarada: '{}'", var_name),
+                        return self.check_list_push(base, args, env, fn_return_type, loop_depth, span);
+                    }
+
+                    let raw_base_ty =
+                        self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                    let resolved_base_ty = self.resolve_base_type(&raw_base_ty);
+
+                    let candidate_names: Vec<String> = match (&raw_base_ty, &resolved_base_ty) {
+                        (
+                            TypeExpr::Simple { name: raw_n, .. },
+                            TypeExpr::Simple { name: res_n, .. },
+                        ) if raw_n != res_n => vec![
+                            mangle_method_name(raw_n, field),
+                            mangle_method_name(res_n, field),
+                        ],
+                        (_, TypeExpr::Simple { name: res_n, .. }) => {
+                            vec![mangle_method_name(res_n, field)]
+                        }
+                        _ => vec![],
+                    };
+
+                    let signature = candidate_names
+                        .iter()
+                        .find_map(|m| self.functions.get(m).cloned())
+                        .ok_or_else(|| TypeError {
+                            message: format!(
+                                "El tipo {:?} no implementa el método '{}'",
+                                raw_base_ty, field
+                            ),
                             span: span.clone(),
                         })?;
-                        if binding.moved {
-                            return Err(TypeError {
-                                message: format!(
-                                    "Error de linealidad (use-after-move): la variable '{}' ya fue consumida.",
-                                    var_name
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        if !binding.mutable {
-                            return Err(TypeError {
-                                message: format!(
-                                    "Error de inmutabilidad: no se puede invocar '.push()' sobre la lista inmutable '{}'. Declárala con 'let mut {}'.",
-                                    var_name, var_name
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let resolved_list = self.resolve_base_type(&binding.ty);
-                        let elem_ty = match resolved_list {
-                            TypeExpr::Simple { name, generics, .. } if name == "List" => generics
-                                .first()
-                                .cloned()
-                                .unwrap_or_else(|| Self::simple_type("Unknown")),
-                            other => {
-                                return Err(TypeError {
-                                    message: format!(
-                                        "'.push()' solo aplica a List[T], encontrado {:?}",
-                                        other
-                                    ),
-                                    span: span.clone(),
-                                })
-                            }
-                        };
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'.push()' espera exactamente 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let arg_ty =
-                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        self.expect_type(&elem_ty, &arg_ty, span)?;
-                        return Ok(Self::simple_type("Unit"));
+
+                    if args.len() + 1 != signature.params.len() {
+                        return Err(TypeError {
+                            message: format!(
+                                "El método '.{}()' espera {} argumentos adicionales, se pasaron {}",
+                                field,
+                                signature.params.len().saturating_sub(1),
+                                args.len()
+                            ),
+                            span: span.clone(),
+                        });
                     }
+
+                    self.expect_type(&signature.params[0], &raw_base_ty, span)?;
+                    if Self::is_unique_type(&signature.params[0]) {
+                        self.consume_expr_if_unique(base, env, span)?;
+                    }
+
+                    for (arg_expr, expected_type) in
+                        args.iter().zip(signature.params.iter().skip(1))
+                    {
+                        let arg_type =
+                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        self.expect_type(expected_type, &arg_type, span)?;
+                        if Self::is_unique_type(expected_type) {
+                            self.consume_expr_if_unique(arg_expr, env, span)?;
+                        }
+                    }
+
+                    return Ok(signature.return_type);
                 }
 
+                // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib o funciones de usuario)
                 if let Expr::Variable(func_name) = &**callee {
-                    // Primitivas nativas de canales Share-Nothing: channel(), send(ch, val), recv(ch)
-                    if func_name == "channel" {
-                        if !args.is_empty() {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'channel()' no espera argumentos, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        return Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown"))));
-                    }
-
-                    if func_name == "send" {
-                        if args.len() != 2 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'send(canal, valor)' espera 2 argumentos, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let raw_ch =
-                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        let ch_ty = self.resolve_base_type(&raw_ch);
-                        let elem_ty = match ch_ty {
-                            TypeExpr::Channel(inner) => *inner,
-                            other => {
-                                return Err(TypeError {
-                                    message: format!(
-                                        "El primer argumento de 'send' debe ser Channel[T], encontrado {:?}",
-                                        other
-                                    ),
-                                    span: span.clone(),
-                                })
-                            }
-                        };
-
-                        let val_ty =
-                            self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
-                        if matches!(
-                            val_ty,
-                            TypeExpr::Simple {
-                                qualifier: Some(LinearQualifier::Borrow),
-                                ..
-                            }
-                        ) {
-                            return Err(TypeError {
-                                message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de un Channel.".into(),
-                                span: span.clone(),
-                            });
-                        }
-                        self.expect_type(&elem_ty, &val_ty, span)?;
-                        self.consume_expr_if_unique(&args[1], env, span)?;
-                        return Ok(Self::simple_type("Unit"));
-                    }
-
-                    if func_name == "recv" {
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'recv(canal)' espera 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let raw_ch =
-                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        let ch_ty = self.resolve_base_type(&raw_ch);
-                        return match ch_ty {
-                            TypeExpr::Channel(inner) => Ok(*inner),
-                            other => Err(TypeError {
-                                message: format!(
-                                    "'recv' espera un Channel[T], encontrado {:?}",
-                                    other
-                                ),
-                                span: span.clone(),
-                            }),
-                        };
-                    }
-
-                    // Stdlib mínima: print, to_string, to_int, to_float
-                    if func_name == "print" {
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'print(valor)' espera 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let _ = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        return Ok(Self::simple_type("Unit"));
-                    }
-
-                    if func_name == "to_string" {
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'to_string(valor)' espera 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let _ = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        return Ok(Self::simple_type("String"));
-                    }
-
-                    if func_name == "to_int" {
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'to_int(valor)' espera 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let raw =
-                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        let resolved = self.resolve_base_type(&raw);
-                        match resolved {
-                            TypeExpr::Simple { ref name, .. }
-                                if matches!(name.as_str(), "Int" | "Float" | "Bool" | "String") =>
-                            {
-                                return Ok(Self::simple_type("Int"));
-                            }
-                            other => {
-                                return Err(TypeError {
-                                    message: format!(
-                                        "'to_int' no soporta conversión desde {:?}",
-                                        other
-                                    ),
-                                    span: span.clone(),
-                                })
-                            }
-                        }
-                    }
-
-                    if func_name == "to_float" {
-                        if args.len() != 1 {
-                            return Err(TypeError {
-                                message: format!(
-                                    "'to_float(valor)' espera 1 argumento, se pasaron {}",
-                                    args.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                        let raw =
-                            self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
-                        let resolved = self.resolve_base_type(&raw);
-                        match resolved {
-                            TypeExpr::Simple { ref name, .. }
-                                if matches!(name.as_str(), "Int" | "Float" | "String") =>
-                            {
-                                return Ok(Self::simple_type("Float"));
-                            }
-                            other => {
-                                return Err(TypeError {
-                                    message: format!(
-                                        "'to_float' no soporta conversión desde {:?}",
-                                        other
-                                    ),
-                                    span: span.clone(),
-                                })
-                            }
-                        }
+                    if let Some(res) = self.try_check_polymorphic_builtin(
+                        func_name,
+                        args,
+                        env,
+                        fn_return_type,
+                        loop_depth,
+                        span,
+                    ) {
+                        return res;
                     }
 
                     if let Some(signature) = self.functions.get(func_name).cloned() {
@@ -710,18 +593,85 @@ impl TypeChecker {
                         }
                         return Ok(signature.return_type);
                     }
+
+                    return Err(TypeError {
+                        message: format!("Función no declarada: '{}'", func_name),
+                        span: span.clone(),
+                    });
                 }
 
-                // Fallback temporal para funciones nativas (normalize, compute)
-                for arg_expr in args {
-                    self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                }
-                Ok(TypeExpr::Simple {
-                    qualifier: Some(LinearQualifier::Unique),
-                    name: "Tensor".into(),
-                    generics: vec![],
+                Err(TypeError {
+                    message: "Expresión invocable no soportada".into(),
+                    span: span.clone(),
                 })
             }
         }
+    }
+
+    fn check_list_push(
+        &self,
+        base: &Expr,
+        args: &[Expr],
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
+        let var_name = match base {
+            Expr::Variable(n) => n,
+            _ => {
+                return Err(TypeError {
+                    message: "'.push()' solo puede invocarse sobre una variable List mutable.".into(),
+                    span: span.clone(),
+                })
+            }
+        };
+        let binding = env.get(var_name).cloned().ok_or_else(|| TypeError {
+            message: format!("Variable no declarada: '{}'", var_name),
+            span: span.clone(),
+        })?;
+        if binding.moved {
+            return Err(TypeError {
+                message: format!(
+                    "Error de linealidad (use-after-move): la variable '{}' ya fue consumida.",
+                    var_name
+                ),
+                span: span.clone(),
+            });
+        }
+        if !binding.mutable {
+            return Err(TypeError {
+                message: format!(
+                    "Error de inmutabilidad: no se puede invocar '.push()' sobre la lista inmutable '{}'. Declárala con 'let mut {}'.",
+                    var_name, var_name
+                ),
+                span: span.clone(),
+            });
+        }
+        let resolved_list = self.resolve_base_type(&binding.ty);
+        let elem_ty = match resolved_list {
+            TypeExpr::Simple { name, generics, .. } if name == "List" => generics
+                .first()
+                .cloned()
+                .unwrap_or_else(|| Self::simple_type("Unknown")),
+            other => {
+                return Err(TypeError {
+                    message: format!("'.push()' solo aplica a List[T], encontrado {:?}", other),
+                    span: span.clone(),
+                })
+            }
+        };
+        if args.len() != 1 {
+            return Err(TypeError {
+                message: format!(
+                    "'.push()' espera exactamente 1 argumento, se pasaron {}",
+                    args.len()
+                ),
+                span: span.clone(),
+            });
+        }
+        let arg_ty = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+        self.expect_type(&elem_ty, &arg_ty, span)?;
+        Ok(Self::simple_type("Unit"))
     }
 }

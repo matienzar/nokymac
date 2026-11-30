@@ -135,6 +135,80 @@ impl Parser {
         Ok(Variant { name, parameters })
     }
 
+    pub(super) fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ParseError> {
+        self.expect(Token::KwInterface)?;
+        let name = self.expect_identifier()?;
+        self.expect(Token::LBrace)?;
+
+        let mut methods = Vec::new();
+        while !self.check(Token::RBrace) && !self.is_at_end() {
+            methods.push(self.parse_interface_method()?);
+        }
+
+        self.expect(Token::RBrace)?;
+        Ok(InterfaceDecl { name, methods })
+    }
+
+    fn parse_interface_method(&mut self) -> Result<InterfaceMethod, ParseError> {
+        self.expect(Token::KwFn)?;
+        let name = self.expect_identifier()?;
+        self.expect(Token::LParen)?;
+        let mut params = Vec::new();
+        while !self.check(Token::RParen) && !self.is_at_end() {
+            params.push(self.parse_param()?);
+            if !self.match_token(Token::Comma) {
+                break;
+            }
+        }
+        self.expect(Token::RParen)?;
+
+        let return_type = if self.match_token(Token::Arrow) {
+            Some(self.parse_type_expr()?)
+        } else {
+            None
+        };
+
+        let mut contracts = Vec::new();
+        while self.check(Token::KwRequires) || self.check(Token::KwEnsures) {
+            if self.match_token(Token::KwRequires) {
+                contracts.push(ContractClause::Requires(self.parse_expr()?));
+            } else if self.match_token(Token::KwEnsures) {
+                contracts.push(ContractClause::Ensures(self.parse_expr()?));
+            }
+        }
+
+        Ok(InterfaceMethod {
+            name,
+            params,
+            return_type,
+            contracts,
+        })
+    }
+
+    pub(super) fn parse_impl_decl(&mut self) -> Result<ImplDecl, ParseError> {
+        self.expect(Token::KwImpl)?;
+        let first_ident = self.expect_identifier()?;
+        let (interface_name, target_type) = if self.match_token(Token::KwFor) {
+            let target = self.expect_identifier()?;
+            (Some(first_ident), target)
+        } else {
+            (None, first_ident)
+        };
+
+        self.expect(Token::LBrace)?;
+        let mut methods = Vec::new();
+        while !self.check(Token::RBrace) && !self.is_at_end() {
+            methods.push(self.parse_fn_decl()?);
+        }
+        self.expect(Token::RBrace)?;
+
+        Ok(ImplDecl {
+            interface_name,
+            target_type,
+            methods,
+        })
+    }
+
     pub(super) fn parse_fn_decl(&mut self) -> Result<FnDecl, ParseError> {
         self.expect(Token::KwFn)?;
         let name = self.expect_identifier()?;

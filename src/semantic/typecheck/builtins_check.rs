@@ -1,0 +1,195 @@
+use super::{TypeChecker, TypeError, VarBinding};
+use crate::frontend::ast::*;
+use std::collections::HashMap;
+
+impl TypeChecker {
+    /// Verifica llamadas a primitivas polimórficas de stdlib (`channel`, `send`, `recv`,
+    /// `print`, `to_string`, `to_int`, `to_float`). Devuelve `Some(Result)` si `func_name`
+    /// es una primitiva polimórfica, o `None` para continuar con resolución normal de `self.functions`.
+    pub(super) fn try_check_polymorphic_builtin(
+        &self,
+        func_name: &str,
+        args: &[Expr],
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Option<Result<TypeExpr, TypeError>> {
+        match func_name {
+            "channel" => {
+                if !args.is_empty() {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'channel()' no espera argumentos, se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown")))))
+            }
+            "send" => Some(self.check_builtin_send(args, env, fn_return_type, loop_depth, span)),
+            "recv" => Some(self.check_builtin_recv(args, env, fn_return_type, loop_depth, span)),
+            "print" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'print(valor)' espera 1 argumento, se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                Some(
+                    self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                        .map(|_| Self::simple_type("Unit")),
+                )
+            }
+            "to_string" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'to_string(valor)' espera 1 argumento, se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                Some(
+                    self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                        .map(|_| Self::simple_type("String")),
+                )
+            }
+            "to_int" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'to_int(valor)' espera 1 argumento, se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let raw = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let resolved = self.resolve_base_type(&raw);
+                match resolved {
+                    TypeExpr::Simple { ref name, .. }
+                        if matches!(name.as_str(), "Int" | "Float" | "Bool" | "String") =>
+                    {
+                        Some(Ok(Self::simple_type("Int")))
+                    }
+                    other => Some(Err(TypeError {
+                        message: format!("'to_int' no soporta conversión desde {:?}", other),
+                        span: span.clone(),
+                    })),
+                }
+            }
+            "to_float" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'to_float(valor)' espera 1 argumento, se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let raw = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let resolved = self.resolve_base_type(&raw);
+                match resolved {
+                    TypeExpr::Simple { ref name, .. }
+                        if matches!(name.as_str(), "Int" | "Float" | "String") =>
+                    {
+                        Some(Ok(Self::simple_type("Float")))
+                    }
+                    other => Some(Err(TypeError {
+                        message: format!("'to_float' no soporta conversión desde {:?}", other),
+                        span: span.clone(),
+                    })),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn check_builtin_send(
+        &self,
+        args: &[Expr],
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
+        if args.len() != 2 {
+            return Err(TypeError {
+                message: format!(
+                    "'send(canal, valor)' espera 2 argumentos, se pasaron {}",
+                    args.len()
+                ),
+                span: span.clone(),
+            });
+        }
+        let raw_ch = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+        let ch_ty = self.resolve_base_type(&raw_ch);
+        let elem_ty = match ch_ty {
+            TypeExpr::Channel(inner) => *inner,
+            other => {
+                return Err(TypeError {
+                    message: format!(
+                        "El primer argumento de 'send' debe ser Channel[T], encontrado {:?}",
+                        other
+                    ),
+                    span: span.clone(),
+                })
+            }
+        };
+
+        let val_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
+        if matches!(
+            val_ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        ) {
+            return Err(TypeError {
+                message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de un Channel.".into(),
+                span: span.clone(),
+            });
+        }
+        self.expect_type(&elem_ty, &val_ty, span)?;
+        self.consume_expr_if_unique(&args[1], env, span)?;
+        Ok(Self::simple_type("Unit"))
+    }
+
+    fn check_builtin_recv(
+        &self,
+        args: &[Expr],
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
+        if args.len() != 1 {
+            return Err(TypeError {
+                message: format!("'recv(canal)' espera 1 argumento, se pasaron {}", args.len()),
+                span: span.clone(),
+            });
+        }
+        let raw_ch = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+        let ch_ty = self.resolve_base_type(&raw_ch);
+        match ch_ty {
+            TypeExpr::Channel(inner) => Ok(*inner),
+            other => Err(TypeError {
+                message: format!("'recv' espera un Channel[T], encontrado {:?}", other),
+                span: span.clone(),
+            }),
+        }
+    }
+}

@@ -1,13 +1,17 @@
 mod contracts;
+mod interfaces;
 
 use crate::frontend::ast::*;
 use crate::ir::*;
+use crate::semantic::typecheck::interfaces::mangle_method_name;
+use interfaces::MethodResolver;
 use std::collections::{HashMap, HashSet};
 
 pub struct LoweringContext {
     unit_variants: HashSet<String>,
     refined_predicates: HashMap<String, IrExpr>,
     var_refinements: HashMap<String, String>,
+    resolver: MethodResolver,
 }
 
 impl LoweringContext {
@@ -16,10 +20,13 @@ impl LoweringContext {
             unit_variants: HashSet::new(),
             refined_predicates: HashMap::new(),
             var_refinements: HashMap::new(),
+            resolver: MethodResolver::new(),
         }
     }
 
     pub fn lower_program(&mut self, prog: &Program) -> IrModule {
+        self.resolver.index_program(prog);
+
         // Pre-pasada: recolectar variantes unitarias y predicados de tipos refinados
         for decl in &prog.declarations {
             if let TopLevelDecl::Type(t) = &decl.node {
@@ -42,11 +49,15 @@ impl LoweringContext {
 
         for decl in &prog.declarations {
             match &decl.node {
-                TopLevelDecl::Import(_) => {}
+                TopLevelDecl::Import(_) | TopLevelDecl::Interface(_) | TopLevelDecl::Struct(_) => {}
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
                 TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
                 TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),
-                TopLevelDecl::Struct(_s) => {}
+                TopLevelDecl::Impl(imp) => {
+                    for mat_fn in self.resolver.materialize_impl(imp) {
+                        functions.push(self.lower_fn(&mat_fn, false));
+                    }
+                }
             }
         }
 
@@ -65,6 +76,7 @@ impl LoweringContext {
 
     fn lower_fn(&mut self, f: &FnDecl, is_task: bool) -> IrFunction {
         self.var_refinements.clear();
+        self.resolver.reset_fn_scope(&f.params);
 
         let params = f
             .params
@@ -80,7 +92,8 @@ impl LoweringContext {
         let mut param_refinement_asserts = Vec::new();
         for p in &f.params {
             if let Some((type_name, pred)) = self.refinement_for_type(&p.type_expr) {
-                self.var_refinements.insert(p.name.clone(), type_name.clone());
+                self.var_refinements
+                    .insert(p.name.clone(), type_name.clone());
                 let cond = contracts::substitute_var(&pred, "value", &IrExpr::Var(p.name.clone()));
                 param_refinement_asserts.push(IrStmt::Assert {
                     condition: cond,
@@ -109,7 +122,8 @@ impl LoweringContext {
 
         if let Some(ref ret_ty) = f.return_type {
             if let Some((type_name, pred)) = self.refinement_for_type(ret_ty) {
-                let cond = contracts::substitute_var(&pred, "value", &IrExpr::Var("result".into()));
+                let cond =
+                    contracts::substitute_var(&pred, "value", &IrExpr::Var("result".into()));
                 ensures_checks.push((
                     cond,
                     format!(
@@ -131,7 +145,10 @@ impl LoweringContext {
                     },
                     _ => None,
                 };
-                ir_body.extend(contracts::wrap_return_with_ensures(trailing, &ensures_checks));
+                ir_body.extend(contracts::wrap_return_with_ensures(
+                    trailing,
+                    &ensures_checks,
+                ));
             }
         }
 
@@ -162,6 +179,8 @@ impl LoweringContext {
 
     fn lower_task(&mut self, t: &TaskDecl) -> IrFunction {
         self.var_refinements.clear();
+        self.resolver.reset_fn_scope(&t.params);
+
         let params = t
             .params
             .iter()
@@ -205,6 +224,7 @@ impl LoweringContext {
                 value,
                 ..
             } => {
+                self.resolver.record_let(name, type_expr.as_ref(), value);
                 let lowered_val = self.lower_expr(value);
                 out.push(IrStmt::Let {
                     name: name.clone(),
@@ -239,8 +259,11 @@ impl LoweringContext {
 
                 if let Some(type_name) = self.var_refinements.get(target).cloned() {
                     if let Some(pred) = self.refined_predicates.get(&type_name).cloned() {
-                        let cond =
-                            contracts::substitute_var(&pred, "value", &IrExpr::Var(target.clone()));
+                        let cond = contracts::substitute_var(
+                            &pred,
+                            "value",
+                            &IrExpr::Var(target.clone()),
+                        );
                         out.push(IrStmt::Assert {
                             condition: cond,
                             message: format!(
@@ -259,7 +282,10 @@ impl LoweringContext {
             Statement::Continue => out.push(IrStmt::Continue),
             Statement::Expr(Expr::Call { callee, args }) => {
                 if let Expr::FieldAccess { base, field } = &**callee {
-                    if field == "push" && args.len() == 1 {
+                    if field == "push"
+                        && args.len() == 1
+                        && !self.resolver.has_custom_method(base, "push")
+                    {
                         if let Expr::Variable(target) = &**base {
                             out.push(IrStmt::ListPush {
                                 target: target.clone(),
@@ -314,10 +340,26 @@ impl LoweringContext {
                 base: Box::new(self.lower_expr(base)),
                 field: field.clone(),
             },
-            Expr::Call { callee, args } => IrExpr::Call {
-                callee: Box::new(self.lower_expr(callee)),
-                args: args.iter().map(|a| self.lower_expr(a)).collect(),
-            },
+            Expr::Call { callee, args } => {
+                if let Expr::FieldAccess { base, field } = &**callee {
+                    let recv_type = self.resolver.resolve_receiver_type(base, field);
+                    let mangled = mangle_method_name(&recv_type, field);
+                    let mut full_args = Vec::with_capacity(args.len() + 1);
+                    full_args.push(self.lower_expr(base));
+                    for a in args {
+                        full_args.push(self.lower_expr(a));
+                    }
+                    return IrExpr::Call {
+                        callee: Box::new(IrExpr::Var(mangled)),
+                        args: full_args,
+                    };
+                }
+
+                IrExpr::Call {
+                    callee: Box::new(self.lower_expr(callee)),
+                    args: args.iter().map(|a| self.lower_expr(a)).collect(),
+                }
+            }
             Expr::Pipeline { left, right } => {
                 let lower_left = self.lower_expr(left);
                 match self.lower_expr(right) {
@@ -367,14 +409,28 @@ impl LoweringContext {
                 type_name,
                 member,
                 args,
-            } => IrExpr::EnumInit {
-                enum_name: type_name.clone(),
-                variant: member.clone(),
-                args: args
-                    .as_ref()
-                    .map(|a| a.iter().map(|e| self.lower_expr(e)).collect())
-                    .unwrap_or_default(),
-            },
+            } => {
+                if self.resolver.is_enum_variant(type_name, member) {
+                    IrExpr::EnumInit {
+                        enum_name: type_name.clone(),
+                        variant: member.clone(),
+                        args: args
+                            .as_ref()
+                            .map(|a| a.iter().map(|e| self.lower_expr(e)).collect())
+                            .unwrap_or_default(),
+                    }
+                } else {
+                    let mangled = mangle_method_name(type_name, member);
+                    let lowered_args = args
+                        .as_ref()
+                        .map(|a| a.iter().map(|e| self.lower_expr(e)).collect())
+                        .unwrap_or_default();
+                    IrExpr::Call {
+                        callee: Box::new(IrExpr::Var(mangled)),
+                        args: lowered_args,
+                    }
+                }
+            }
             Expr::Block(b) => IrExpr::Block(self.lower_block(b)),
             Expr::Match { target, arms } => IrExpr::Match {
                 target: Box::new(self.lower_expr(target)),

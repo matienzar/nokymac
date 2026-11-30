@@ -11,6 +11,12 @@ impl Parser {
         let mut expr = self.parse_or()?;
         while self.match_token(Token::Pipe) {
             let name = self.expect_identifier()?;
+            let callee_name = if self.match_token(Token::DoubleColon) {
+                let member = self.expect_identifier()?;
+                format!("{}__{}", name, member)
+            } else {
+                name
+            };
             let args = if self.match_token(Token::LParen) {
                 self.parse_arg_list()?
             } else {
@@ -19,7 +25,7 @@ impl Parser {
             expr = Expr::Pipeline {
                 left: Box::new(expr),
                 right: Box::new(Expr::Call {
-                    callee: Box::new(Expr::Variable(name)),
+                    callee: Box::new(Expr::Variable(callee_name)),
                     args,
                 }),
             };

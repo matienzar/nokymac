@@ -16,13 +16,35 @@ pub struct Program {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TopLevelDecl {
     Import(String),
+    Interface(InterfaceDecl),
+    Impl(ImplDecl),
     Type(TypeDecl),
     Fn(FnDecl),
     Task(TaskDecl),
-    Struct(StructDecl), // NUEVO: Capacidad para declarar structs en el nivel superior
+    Struct(StructDecl),
 }
 
-// NUEVO: Declaración de un Struct (ej. struct PetEvent { id: String })
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InterfaceDecl {
+    pub name: String,
+    pub methods: Vec<InterfaceMethod>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InterfaceMethod {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub return_type: Option<TypeExpr>,
+    pub contracts: Vec<ContractClause>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImplDecl {
+    pub interface_name: Option<String>,
+    pub target_type: String,
+    pub methods: Vec<FnDecl>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StructDecl {
     pub name: String,
