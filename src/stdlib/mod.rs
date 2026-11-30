@@ -2,8 +2,11 @@ pub mod caps;
 pub mod core;
 pub mod crypto;
 pub mod fs;
+pub mod http;
 pub mod json;
 pub mod kv_tx;
+pub mod protocols;
+pub mod queue;
 pub mod security;
 pub mod tensor;
 
@@ -52,24 +55,77 @@ pub fn t_list(inner: TypeExpr) -> TypeExpr {
 
 /// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
 pub fn builtin_opaque_types() -> &'static [&'static str] {
-    &["FsCap", "NetCap", "Matrix", "KvStore", "KvTx"]
+    &[
+        "FsCap",
+        "NetCap",
+        "Matrix",
+        "KvStore",
+        "KvTx",
+        "HttpListener",
+        "HttpReply",
+        "QueueCap",
+        "QueueMsg",
+        "SftpCap",
+        "EmailCap",
+    ]
 }
 
 /// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
 pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
-    vec![(
-        "EnvelopeResult",
-        vec![
-            Variant {
-                name: "Verified".into(),
-                parameters: vec![t_simple("String"), t_simple("Int"), t_simple("String")],
-            },
-            Variant {
-                name: "Rejected".into(),
-                parameters: vec![t_simple("String")],
-            },
-        ],
-    )]
+    vec![
+        (
+            "EnvelopeResult",
+            vec![
+                Variant {
+                    name: "Verified".into(),
+                    parameters: vec![t_simple("String"), t_simple("Int"), t_simple("String")],
+                },
+                Variant {
+                    name: "Rejected".into(),
+                    parameters: vec![t_simple("String")],
+                },
+            ],
+        ),
+        (
+            "HttpResult",
+            vec![
+                Variant {
+                    name: "HttpOk".into(),
+                    parameters: vec![t_simple("Int"), t_simple("String")],
+                },
+                Variant {
+                    name: "HttpErr".into(),
+                    parameters: vec![t_simple("String")],
+                },
+            ],
+        ),
+        (
+            "HttpInbound",
+            vec![Variant {
+                name: "HttpReq".into(),
+                parameters: vec![
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_unique("HttpReply"),
+                ],
+            }],
+        ),
+        (
+            "QueueLease",
+            vec![
+                Variant {
+                    name: "QueueItem".into(),
+                    parameters: vec![t_unique("QueueMsg")],
+                },
+                Variant {
+                    name: "QueueEmpty".into(),
+                    parameters: vec![],
+                },
+            ],
+        ),
+    ]
 }
 
 /// Lista de identificadores reservados en el entorno base para funciones stdlib polimórficas y fijas.
@@ -405,6 +461,144 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("FsCap"), t_simple("String")],
             return_type: t_simple("KvStore"),
         },
+        // HTTP/1.1 Cliente y Servidor sobre Sockets Reales con NetCap (Hito 2.5)
+        StdlibSignature {
+            name: "http_listen",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_simple("HttpListener"),
+        },
+        StdlibSignature {
+            name: "http_listener_addr",
+            params: vec![t_borrow("HttpListener")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "http_accept_once",
+            params: vec![t_borrow("HttpListener")],
+            return_type: t_simple("HttpInbound"),
+        },
+        StdlibSignature {
+            name: "http_respond",
+            params: vec![t_unique("HttpReply"), t_simple("Int"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "http_get",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_simple("HttpResult"),
+        },
+        StdlibSignature {
+            name: "http_post_json",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("HttpResult"),
+        },
+        // Colas Multi-Agente con Ack/Nack en Drop + Dead-Letter Queue (Hito 2.5)
+        StdlibSignature {
+            name: "queue_open",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("QueueCap"),
+        },
+        StdlibSignature {
+            name: "queue_push",
+            params: vec![t_borrow("QueueCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "queue_lease",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_simple("QueueLease"),
+        },
+        StdlibSignature {
+            name: "queue_msg_body",
+            params: vec![t_borrow("QueueMsg")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "queue_msg_attempts",
+            params: vec![t_borrow("QueueMsg")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "queue_ack",
+            params: vec![t_unique("QueueMsg")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "queue_nack",
+            params: vec![t_unique("QueueMsg")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "queue_len",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "queue_dlq_len",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "queue_acked_count",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "queue_requeued_count",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_simple("Int"),
+        },
+        // Protocolos SFTP (con SHA-256 sidecar) y Email Anti-Exfiltración (Hito 2.5)
+        StdlibSignature {
+            name: "sftp_connect",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_borrow("FsCap")],
+            return_type: t_simple("SftpCap"),
+        },
+        StdlibSignature {
+            name: "sftp_put",
+            params: vec![t_borrow("SftpCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "sftp_get",
+            params: vec![t_borrow("SftpCap"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "sftp_list",
+            params: vec![t_borrow("SftpCap"), t_simple("String")],
+            return_type: t_list(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "email_sandbox",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+                t_borrow("FsCap"),
+            ],
+            return_type: t_simple("EmailCap"),
+        },
+        StdlibSignature {
+            name: "email_send",
+            params: vec![
+                t_borrow("EmailCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "email_sent_count",
+            params: vec![t_borrow("EmailCap")],
+            return_type: t_simple("Int"),
+        },
     ]
 }
 
@@ -430,6 +624,21 @@ pub fn call_stdlib(
     }
     if let Some(res) = json::try_call_json(func_name, &eval_args) {
         return res;
+    }
+    if let Some(res) = protocols::try_call_protocols(func_name, &eval_args, limits) {
+        return res;
+    }
+    if func_name.starts_with("http_") {
+        if let Some(res) = http::try_call_http(func_name, eval_args, limits) {
+            return res;
+        }
+        return Err(format!("Función http desconocida: {}", func_name));
+    }
+    if func_name.starts_with("queue_") {
+        if let Some(res) = queue::try_call_queue(func_name, eval_args) {
+            return res;
+        }
+        return Err(format!("Función queue desconocida: {}", func_name));
     }
     if func_name.starts_with("kv_") {
         if let Some(res) = kv_tx::try_call_kv(func_name, eval_args) {

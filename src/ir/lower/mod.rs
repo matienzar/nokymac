@@ -16,8 +16,16 @@ pub struct LoweringContext {
 
 impl LoweringContext {
     pub fn new() -> Self {
+        let mut unit_variants = HashSet::new();
+        for (_ename, variants) in crate::stdlib::builtin_enums() {
+            for v in variants {
+                if v.parameters.is_empty() {
+                    unit_variants.insert(v.name);
+                }
+            }
+        }
         Self {
-            unit_variants: HashSet::new(),
+            unit_variants,
             refined_predicates: HashMap::new(),
             var_refinements: HashMap::new(),
             resolver: MethodResolver::new(),

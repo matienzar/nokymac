@@ -389,6 +389,7 @@ impl VirtualMachine {
                 let target_val = eval_val!(self, target);
                 for arm in arms {
                     if let Some(bindings) = match_eval::match_pattern(&arm.pattern, &target_val) {
+                        drop(target_val);
                         let mut saved: Vec<(String, Option<Value>)> = Vec::with_capacity(bindings.len());
                         for (k, v) in bindings {
                             let prev = self.env.insert(k.clone(), v);

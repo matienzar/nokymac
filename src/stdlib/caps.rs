@@ -98,7 +98,16 @@ pub struct NetCapData {
 impl NetCapData {
     pub fn allows(&self, endpoint: &str) -> bool {
         let normalized = endpoint.trim().to_ascii_lowercase();
-        self.allowed_endpoints.contains(&normalized)
+        if self.allowed_endpoints.contains(&normalized) {
+            return true;
+        }
+        if let Some((host, _port)) = normalized.rsplit_once(':') {
+            let wildcard = format!("{}:*", host);
+            if self.allowed_endpoints.contains(&wildcard) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -110,6 +119,12 @@ pub enum NativeHandle {
     Matrix(super::tensor::MatrixData),
     KvStore(super::kv_tx::KvStoreHandle),
     KvTx(super::kv_tx::KvTxHandle),
+    HttpListener(super::http::HttpListenerHandle),
+    HttpReply(super::http::HttpReplyHandle),
+    QueueCap(super::queue::QueueCapHandle),
+    QueueMsg(super::queue::QueueMsgHandle),
+    SftpCap(Arc<super::protocols::SftpCapData>),
+    EmailCap(super::protocols::EmailCapHandle),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -127,6 +142,12 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::Matrix(m) => write!(f, "Matrix({}x{})", m.rows, m.cols),
             NativeHandle::KvStore(_) => write!(f, "KvStore(<open>)"),
             NativeHandle::KvTx(_) => write!(f, "KvTx(<active>)"),
+            NativeHandle::HttpListener(_) => write!(f, "HttpListener(<bound>)"),
+            NativeHandle::HttpReply(_) => write!(f, "HttpReply(<pending>)"),
+            NativeHandle::QueueCap(_) => write!(f, "QueueCap(<open>)"),
+            NativeHandle::QueueMsg(_) => write!(f, "QueueMsg(<leased>)"),
+            NativeHandle::SftpCap(s) => write!(f, "SftpCap({})", s.endpoint),
+            NativeHandle::EmailCap(e) => write!(f, "EmailCap({})", e.0.smtp_endpoint),
         }
     }
 }
