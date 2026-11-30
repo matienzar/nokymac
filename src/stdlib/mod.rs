@@ -1,10 +1,12 @@
+pub mod caps;
 pub mod core;
+pub mod crypto;
+pub mod security;
 
-use crate::frontend::ast::{LinearQualifier, TypeExpr};
-use crate::runtime::vm::Value;
+use crate::frontend::ast::{LinearQualifier, TypeExpr, Variant};
+use crate::runtime::vm::{MemoryStats, Value, VmLimits};
 
 /// Firma estática para funciones nativas de tipos fijos en `src/stdlib/`.
-/// Las funciones polimórficas (`print`, `to_string`, `channel`, etc.) se validan en `builtins_check.rs`.
 #[derive(Debug, Clone)]
 pub struct StdlibSignature {
     pub name: &'static str,
@@ -44,6 +46,28 @@ pub fn t_list(inner: TypeExpr) -> TypeExpr {
     }
 }
 
+/// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
+pub fn builtin_opaque_types() -> &'static [&'static str] {
+    &["FsCap", "NetCap"]
+}
+
+/// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
+pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
+    vec![(
+        "EnvelopeResult",
+        vec![
+            Variant {
+                name: "Verified".into(),
+                parameters: vec![t_simple("String"), t_simple("Int"), t_simple("String")],
+            },
+            Variant {
+                name: "Rejected".into(),
+                parameters: vec![t_simple("String")],
+            },
+        ],
+    )]
+}
+
 /// Lista de identificadores reservados en el entorno base para funciones stdlib polimórficas y fijas.
 pub fn all_builtin_names() -> Vec<&'static str> {
     let mut names = vec![
@@ -61,9 +85,10 @@ pub fn all_builtin_names() -> Vec<&'static str> {
     names
 }
 
-/// Firmas estáticas exactas de las primitivas de stdlib (crecerá modularmente en Hitos 2.2 - 2.5).
+/// Firmas estáticas exactas de las primitivas de stdlib.
 pub fn fixed_signatures() -> Vec<StdlibSignature> {
     vec![
+        // Tensores legacy (v1.0)
         StdlibSignature {
             name: "normalize",
             params: vec![t_unique("Tensor")],
@@ -79,12 +104,90 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("Tensor")],
             return_type: t_simple("Unit"),
         },
+        // Capacidades sin autoridad ambiental (Hito 2.2)
+        StdlibSignature {
+            name: "fs_sandbox",
+            params: vec![t_simple("String")],
+            return_type: t_simple("FsCap"),
+        },
+        StdlibSignature {
+            name: "fs_narrow",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_simple("FsCap"),
+        },
+        StdlibSignature {
+            name: "fs_readonly",
+            params: vec![t_borrow("FsCap")],
+            return_type: t_simple("FsCap"),
+        },
+        StdlibSignature {
+            name: "fs_is_readonly",
+            params: vec![t_borrow("FsCap")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "net_sandbox",
+            params: vec![t_list(t_simple("String"))],
+            return_type: t_simple("NetCap"),
+        },
+        StdlibSignature {
+            name: "net_narrow",
+            params: vec![t_borrow("NetCap"), t_list(t_simple("String"))],
+            return_type: t_simple("NetCap"),
+        },
+        StdlibSignature {
+            name: "net_allows",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        // Criptografía e integridad entre agentes (Hito 2.2)
+        StdlibSignature {
+            name: "sha256",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "hmac_sha256",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "constant_time_eq",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "seal_envelope",
+            params: vec![
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("Int"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "verify_envelope",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("Int")],
+            return_type: t_simple("EnvelopeResult"),
+        },
     ]
 }
 
 /// Despachador central de llamadas nativas compartido por `BytecodeVm` y `VirtualMachine` (IR).
-pub fn call_stdlib(func_name: &str, eval_args: &[Value]) -> Result<Value, String> {
+pub fn call_stdlib(
+    func_name: &str,
+    eval_args: &[Value],
+    _stats: &mut MemoryStats,
+    _limits: &VmLimits,
+) -> Result<Value, String> {
     if let Some(res) = core::try_call(func_name, eval_args) {
+        return res;
+    }
+    if let Some(res) = caps::try_call_caps(func_name, eval_args) {
+        return res;
+    }
+    if let Some(res) = security::try_call_security(func_name, eval_args) {
         return res;
     }
 

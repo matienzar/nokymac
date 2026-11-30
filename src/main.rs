@@ -9,9 +9,9 @@ use std::process;
 
 fn print_usage() {
     eprintln!("Uso: nokymac <comando> [opciones] <archivo.nk>");
-    eprintln!("  check [--json] <archivo.nk> : Valida módulos, sintaxis, tipos, linealidad y contratos.");
-    eprintln!("  run [--ir] <archivo.nk>     : Ejecuta en la Bytecode VM (o con --ir en la VM IR de referencia).");
-    eprintln!("  disasm <archivo.nk>         : Compila a bytecode y muestra el desensamblado.");
+    eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
+    eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
+    eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
 }
 
 fn emit_diagnostic(diag: &Diagnostic, json_mode: bool) {
@@ -34,12 +34,30 @@ fn main() {
     let command = args[1].as_str();
     let mut json_mode = false;
     let mut use_ir_vm = false;
+    let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
 
-    for arg in &args[2..] {
-        match arg.as_str() {
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
             "--json" => json_mode = true,
             "--ir" => use_ir_vm = true,
+            "--max-steps" => {
+                i += 1;
+                let val = args.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
+                    eprintln!("❌ '--max-steps' requiere un entero positivo.");
+                    process::exit(1);
+                });
+                limits.max_steps = Some(val);
+            }
+            "--max-alloc" => {
+                i += 1;
+                let val = args.get(i).and_then(|s| s.parse::<usize>().ok()).unwrap_or_else(|| {
+                    eprintln!("❌ '--max-alloc' requiere un entero positivo.");
+                    process::exit(1);
+                });
+                limits.max_collection_items = Some(val);
+            }
             other if other.starts_with("--") => {
                 eprintln!("❌ Opción desconocida: {}", other);
                 print_usage();
@@ -55,6 +73,7 @@ fn main() {
                 }
             }
         }
+        i += 1;
     }
 
     let filename = match filename {
@@ -87,7 +106,7 @@ fn main() {
         }
     };
 
-    // 2. Type Checker, Linealidad y Share-Nothing Guard
+    // 2. Type Checker, Interfaces, Linealidad y Share-Nothing Guard
     let mut checker = typecheck::TypeChecker::new();
     if let Err(e) = checker.check_program(&ast) {
         let diag = Diagnostic::error(
@@ -104,7 +123,7 @@ fn main() {
     if command == "check" {
         let diag = Diagnostic::ok(
             &filename,
-            "Análisis superado. Módulos, tipos, memoria lineal, concurrencia y contratos validados.",
+            "Análisis superado. Módulos, interfaces, tipos, memoria lineal, concurrencia y contratos validados.",
         );
         emit_diagnostic(&diag, json_mode);
         return;
@@ -142,7 +161,7 @@ fn main() {
 
     if use_ir_vm {
         println!("🚀 Nokyma IR VM (referencia): Ejecutando '{}'...\n", filename);
-        let mut runtime = vm::VirtualMachine::new(&ir_module);
+        let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
         match runtime.execute_function(main_func, input_args) {
             Ok(result) => {
                 println!("\n✅ Proceso completado.");
@@ -159,7 +178,7 @@ fn main() {
             process::exit(1);
         });
         println!("⚡ Nokyma Bytecode VM v1.0: Ejecutando '{}'...\n", filename);
-        let mut runtime = bytecode::BytecodeVm::new(compiled);
+        let mut runtime = bytecode::BytecodeVm::new(compiled).with_limits(limits);
         match runtime.execute_function("main", input_args) {
             Ok(result) => {
                 println!("\n✅ Proceso completado.");

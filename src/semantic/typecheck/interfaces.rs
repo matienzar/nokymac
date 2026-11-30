@@ -277,6 +277,7 @@ impl TypeChecker {
         let target_exists = self.structs.contains_key(&imp.target_type)
             || self.enums.contains_key(&imp.target_type)
             || self.refined_types.contains_key(&imp.target_type)
+            || crate::stdlib::builtin_opaque_types().contains(&imp.target_type.as_str())
             || matches!(
                 imp.target_type.as_str(),
                 "Int" | "Float" | "Bool" | "String" | "Tensor"

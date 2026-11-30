@@ -59,10 +59,15 @@ impl TypeChecker {
             );
         }
 
+        let mut enums = HashMap::new();
+        for (name, variants) in crate::stdlib::builtin_enums() {
+            enums.insert(name.to_string(), variants);
+        }
+
         Self {
             functions,
             structs: HashMap::new(),
-            enums: HashMap::new(),
+            enums,
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),

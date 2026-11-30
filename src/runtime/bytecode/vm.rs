@@ -1,20 +1,21 @@
 use super::opcodes::{CompiledModule, OpCode};
 use crate::frontend::ast::Literal;
-use crate::runtime::vm::{builtins, concurrency, match_eval, ops, MemoryStats, Value};
+use crate::runtime::vm::{builtins, concurrency, match_eval, ops, MemoryStats, Value, VmLimits};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 type SavedBindings = Vec<(String, Option<Value>)>;
 
-/// Máquina Virtual de pila de alto rendimiento (Bytecode VM v1.0) de Nokyma.
-/// Comparte `Value`, `MemoryStats`, stdlib y concurrencia Share-Nothing con la VM IR de referencia.
+/// Máquina Virtual de pila de alto rendimiento (Bytecode VM v1.0+) de Nokyma.
+/// Comparte `Value`, `MemoryStats`, `VmLimits`, stdlib y concurrencia Share-Nothing con la VM IR.
 pub struct BytecodeVm {
     module: Arc<CompiledModule>,
     env: HashMap<String, Value>,
     sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
     match_saved_stack: Vec<SavedBindings>,
     stats: MemoryStats,
+    limits: VmLimits,
 }
 
 impl BytecodeVm {
@@ -25,16 +26,27 @@ impl BytecodeVm {
             sync_stack: Vec::new(),
             match_saved_stack: Vec::new(),
             stats: MemoryStats::default(),
+            limits: VmLimits::default(),
         }
     }
 
-    fn new_for_thread(module: Arc<CompiledModule>, env: HashMap<String, Value>) -> Self {
+    pub fn with_limits(mut self, limits: VmLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    fn new_for_thread(
+        module: Arc<CompiledModule>,
+        env: HashMap<String, Value>,
+        limits: VmLimits,
+    ) -> Self {
         Self {
             module,
             env,
             sync_stack: vec![Vec::new()],
             match_saved_stack: Vec::new(),
             stats: MemoryStats::default(),
+            limits,
         }
     }
 
@@ -82,13 +94,19 @@ impl BytecodeVm {
         let mut ip: usize = 0;
 
         while ip < code.len() {
+            self.stats.steps += 1;
+            self.limits.check_steps(self.stats.steps)?;
+
             match &code[ip] {
                 OpCode::PushConst(lit) => {
                     let val = match lit {
                         Literal::Int(v) => Value::Int(*v),
                         Literal::Float(v) => Value::Float(*v),
                         Literal::Bool(v) => Value::Bool(*v),
-                        Literal::String(v) => Value::String(v.clone()),
+                        Literal::String(v) => {
+                            self.limits.check_alloc(v.len(), "String")?;
+                            Value::String(v.clone())
+                        }
                     };
                     stack.push(val);
                     ip += 1;
@@ -153,7 +171,11 @@ impl BytecodeVm {
                     let l_val = stack
                         .pop()
                         .ok_or_else(|| "Underflow de pila en BINARY (lhs)".to_string())?;
-                    stack.push(ops::eval_binary(op, l_val, r_val)?);
+                    let out = ops::eval_binary(op, l_val, r_val)?;
+                    if let Value::String(ref s) = out {
+                        self.limits.check_alloc(s.len(), "String")?;
+                    }
+                    stack.push(out);
                     ip += 1;
                 }
                 OpCode::MakeStruct { name, fields } => {
@@ -194,6 +216,7 @@ impl BytecodeVm {
                 }
                 OpCode::MakeList(count) => {
                     let n = *count;
+                    self.limits.check_alloc(n, "List")?;
                     if stack.len() < n {
                         return Err("Underflow de pila en MAKE_LIST".into());
                     }
@@ -206,7 +229,10 @@ impl BytecodeVm {
                         .pop()
                         .ok_or_else(|| "Underflow de pila en LIST_PUSH".to_string())?;
                     match self.env.get_mut(target) {
-                        Some(Value::List(items)) => items.push(val),
+                        Some(Value::List(items)) => {
+                            self.limits.check_alloc(items.len() + 1, "List")?;
+                            items.push(val);
+                        }
                         Some(_) => {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
@@ -328,7 +354,12 @@ impl BytecodeVm {
 
                         stack.push(result?);
                     } else {
-                        let native_val = builtins::call_builtin(name, &eval_args)?;
+                        let native_val = builtins::call_builtin(
+                            name,
+                            &eval_args,
+                            &mut self.stats,
+                            &self.limits,
+                        )?;
                         stack.push(native_val);
                     }
                     ip += 1;
@@ -372,10 +403,12 @@ impl BytecodeVm {
 
                     let module_arc = Arc::clone(&self.module);
                     let chunk_clone = chunk.clone();
+                    let child_limits = self.limits;
                     self.stats.spawns += 1;
 
                     let handle = thread::spawn(move || {
-                        let mut child_vm = BytecodeVm::new_for_thread(module_arc, child_env);
+                        let mut child_vm =
+                            BytecodeVm::new_for_thread(module_arc, child_env, child_limits);
                         let res = child_vm.run_code(&chunk_clone).map(|_| ());
                         let mut join_res = Ok(());
                         while let Some(nested_handles) = child_vm.sync_stack.pop() {

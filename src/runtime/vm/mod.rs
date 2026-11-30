@@ -7,6 +7,7 @@ pub use concurrency::ChannelHandle;
 
 use crate::frontend::ast::Literal;
 use crate::ir::*;
+use crate::stdlib::caps::NativeHandle;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -20,6 +21,7 @@ pub enum Value {
     Tensor(i64),
     List(Vec<Value>),
     Channel(ChannelHandle),
+    Handle(NativeHandle),
     Enum {
         enum_name: String,
         variant: String,
@@ -30,6 +32,38 @@ pub enum Value {
         fields: HashMap<String, Value>,
     },
     Unit,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VmLimits {
+    pub max_steps: Option<u64>,
+    pub max_collection_items: Option<usize>,
+}
+
+impl VmLimits {
+    pub fn check_steps(&self, steps: u64) -> Result<(), String> {
+        if let Some(max) = self.max_steps {
+            if steps > max {
+                return Err(format!(
+                    "PRESUPUESTO VM EXCEDIDO: se superó el límite de {} pasos de ejecución",
+                    max
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn check_alloc(&self, items: usize, kind: &str) -> Result<(), String> {
+        if let Some(max) = self.max_collection_items {
+            if items > max {
+                return Err(format!(
+                    "CUOTA DE MEMORIA VM EXCEDIDA: {} solicitó {} elementos (máximo permitido: {})",
+                    kind, items, max
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) enum BlockFlow {
@@ -52,10 +86,12 @@ macro_rules! eval_val {
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStats {
+    pub steps: u64,
     pub dups: usize,
     pub drops: usize,
     pub moves: usize,
     pub spawns: usize,
+    pub in_place_reuses: usize,
     pub dropped_vars: Vec<String>,
     pub duped_vars: Vec<String>,
 }
@@ -65,6 +101,7 @@ pub struct VirtualMachine {
     functions: Arc<HashMap<String, IrFunction>>,
     sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
     stats: MemoryStats,
+    limits: VmLimits,
 }
 
 impl VirtualMachine {
@@ -78,18 +115,26 @@ impl VirtualMachine {
             functions: Arc::new(functions),
             sync_stack: Vec::new(),
             stats: MemoryStats::default(),
+            limits: VmLimits::default(),
         }
+    }
+
+    pub fn with_limits(mut self, limits: VmLimits) -> Self {
+        self.limits = limits;
+        self
     }
 
     fn new_for_thread(
         functions: Arc<HashMap<String, IrFunction>>,
         env: HashMap<String, Value>,
+        limits: VmLimits,
     ) -> Self {
         Self {
             env,
             functions,
             sync_stack: vec![Vec::new()],
             stats: MemoryStats::default(),
+            limits,
         }
     }
 
@@ -110,8 +155,14 @@ impl VirtualMachine {
         }
 
         let exec_res = self.execute_block(&func.body);
-        let root_handles = self.sync_stack.pop().unwrap_or_default();
-        let join_res = concurrency::join_all(root_handles);
+        let mut join_res = Ok(());
+        while let Some(root_handles) = self.sync_stack.pop() {
+            if let Err(e) = concurrency::join_all(root_handles) {
+                if join_res.is_ok() {
+                    join_res = Err(e);
+                }
+            }
+        }
 
         let flow = exec_res?;
         join_res?;
@@ -126,6 +177,8 @@ impl VirtualMachine {
     fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<BlockFlow, String> {
         let mut last_val = Value::Unit;
         for stmt in stmts {
+            self.stats.steps += 1;
+            self.limits.check_steps(self.stats.steps)?;
             match stmt {
                 IrStmt::Let { name, value } => {
                     let val = eval_val!(self, value);
@@ -140,7 +193,10 @@ impl VirtualMachine {
                 IrStmt::ListPush { target, value } => {
                     let val = eval_val!(self, value);
                     match self.env.get_mut(target) {
-                        Some(Value::List(items)) => items.push(val),
+                        Some(Value::List(items)) => {
+                            self.limits.check_alloc(items.len() + 1, "List")?;
+                            items.push(val);
+                        }
                         Some(_) => {
                             return Err(format!("La variable '{}' no es una List para '.push()'", target))
                         }
@@ -150,6 +206,8 @@ impl VirtualMachine {
                 }
                 IrStmt::While { condition, body } => {
                     loop {
+                        self.stats.steps += 1;
+                        self.limits.check_steps(self.stats.steps)?;
                         let cond_val = eval_val!(self, condition);
                         match cond_val {
                             Value::Bool(true) => match self.execute_block(body)? {
@@ -194,13 +252,21 @@ impl VirtualMachine {
                         concurrency::capture_spawn_env(expr, &mut self.env, &mut self.stats)?;
                     let functions = Arc::clone(&self.functions);
                     let expr_clone = expr.clone();
+                    let child_limits = self.limits;
                     self.stats.spawns += 1;
 
                     let handle = thread::spawn(move || {
-                        let mut child_vm = VirtualMachine::new_for_thread(functions, child_env);
+                        let mut child_vm =
+                            VirtualMachine::new_for_thread(functions, child_env, child_limits);
                         let res = child_vm.eval_expr(&expr_clone).map(|_| ());
-                        let nested_handles = child_vm.sync_stack.pop().unwrap_or_default();
-                        let join_res = concurrency::join_all(nested_handles);
+                        let mut join_res = Ok(());
+                        while let Some(nested_handles) = child_vm.sync_stack.pop() {
+                            if let Err(e) = concurrency::join_all(nested_handles) {
+                                if join_res.is_ok() {
+                                    join_res = Err(e);
+                                }
+                            }
+                        }
                         res?;
                         join_res
                     });
@@ -279,6 +345,7 @@ impl VirtualMachine {
                 }))
             }
             IrExpr::ListLiteral(elements) => {
+                self.limits.check_alloc(elements.len(), "List")?;
                 let mut items = Vec::with_capacity(elements.len());
                 for elem in elements {
                     items.push(eval_val!(self, elem));
@@ -390,7 +457,8 @@ impl VirtualMachine {
                     };
                 }
 
-                let native_val = builtins::call_builtin(&func_name, &eval_args)?;
+                let native_val =
+                    builtins::call_builtin(&func_name, &eval_args, &mut self.stats, &self.limits)?;
                 Ok(BlockFlow::Next(native_val))
             }
             IrExpr::FieldAccess { base, field } => {
@@ -417,7 +485,11 @@ impl VirtualMachine {
             IrExpr::Binary { op, left, right } => {
                 let l_val = eval_val!(self, left);
                 let r_val = eval_val!(self, right);
-                Ok(BlockFlow::Next(ops::eval_binary(op, l_val, r_val)?))
+                let out = ops::eval_binary(op, l_val, r_val)?;
+                if let Value::String(ref s) = out {
+                    self.limits.check_alloc(s.len(), "String")?;
+                }
+                Ok(BlockFlow::Next(out))
             }
         }
     }

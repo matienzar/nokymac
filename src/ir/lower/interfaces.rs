@@ -22,6 +22,10 @@ impl MethodResolver {
                 res.fn_return_types.insert(sig.name.to_string(), rt);
             }
         }
+        for (enum_name, variants) in crate::stdlib::builtin_enums() {
+            let set: HashSet<String> = variants.into_iter().map(|v| v.name).collect();
+            res.enum_variants.insert(enum_name.to_string(), set);
+        }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
         res.fn_return_types.insert("to_int".into(), "Int".into());

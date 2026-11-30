@@ -13,6 +13,7 @@ pub fn format_value(val: &Value) -> String {
             format!("[{}]", parts.join(", "))
         }
         Value::Channel(_) => "Channel(<open>)".into(),
+        Value::Handle(h) => format!("{:?}", h),
         Value::Enum {
             enum_name,
             variant,
