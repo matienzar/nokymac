@@ -21,8 +21,12 @@
 # Machine-readable static check (ALWAYS run this first on generated .nk files)
 cargo run --quiet -- check --json <path/to/file.nk>
 
-# Execute on Bytecode VM v1.0 (default runtime)
-cargo run --quiet -- run <path/to/file.nk>
+# Extract AI-First contract header (interfaces, contracts & required capabilities — 0 body/comment noise)
+cargo run --quiet -- inspect <path/to/file.nk>
+cargo run --quiet -- inspect --json <path/to/file.nk>
+
+# Execute on Bytecode VM (with optional deterministic CPU/memory budgets)
+cargo run --quiet -- run --max-steps 50000 --max-alloc 16384 <path/to/file.nk>
 
 # Execute on Reference IR VM (verbose Perceus/contract trace, parity check)
 cargo run --quiet -- run --ir <path/to/file.nk>
@@ -30,7 +34,10 @@ cargo run --quiet -- run --ir <path/to/file.nk>
 # Inspect compiled bytecode (verify PERCEUS_DUP/DROP, MOVE_VAR, ASSERT, SPAWN, SYNC)
 cargo run --quiet -- disasm <path/to/file.nk>
 
-# Full compiler regression suite (63 integration tests)
+# Launch official Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
+cargo run --quiet -- mcp
+
+# Full compiler & runtime regression suite (85 integration tests across 12 suites)
 cargo test
 ```
 

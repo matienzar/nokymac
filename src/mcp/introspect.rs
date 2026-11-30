@@ -1,0 +1,611 @@
+use crate::frontend::ast::*;
+use crate::stdlib::json::escape_json_str;
+use std::collections::BTreeSet;
+
+const CAPABILITY_TYPES: &[&str] = &[
+    "FsCap",
+    "NetCap",
+    "QueueCap",
+    "QueueMsg",
+    "SftpCap",
+    "EmailCap",
+    "KvStore",
+    "KvTx",
+    "HttpListener",
+    "HttpReply",
+];
+
+#[derive(Debug, Clone)]
+pub struct ModuleManifest {
+    pub file: String,
+    pub pure_computation: bool,
+    pub capabilities_required: Vec<String>,
+    pub capabilities_minted: Vec<String>,
+    pub interfaces: Vec<InterfaceSummary>,
+    pub implementations: Vec<ImplSummary>,
+    pub types: Vec<TypeSummary>,
+    pub functions: Vec<FunctionSummary>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceSummary {
+    pub name: String,
+    pub methods: Vec<FunctionSummary>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplSummary {
+    pub interface_name: Option<String>,
+    pub target_type: String,
+    pub methods: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeSummary {
+    pub name: String,
+    pub kind: String,
+    pub detail: String,
+    pub refinement: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionSummary {
+    pub name: String,
+    pub is_task: bool,
+    pub params: Vec<String>,
+    pub return_type: String,
+    pub requires: Vec<String>,
+    pub ensures: Vec<String>,
+    pub capabilities: Vec<String>,
+}
+
+pub fn format_type_expr(ty: &TypeExpr) -> String {
+    match ty {
+        TypeExpr::Simple {
+            qualifier,
+            name,
+            generics,
+        } => {
+            let qual_prefix = match qualifier {
+                Some(LinearQualifier::Unique) => "unique ",
+                Some(LinearQualifier::Borrow) => "borrow ",
+                None => "",
+            };
+            if generics.is_empty() {
+                format!("{}{}", qual_prefix, name)
+            } else {
+                let g: Vec<String> = generics.iter().map(format_type_expr).collect();
+                format!("{}{}[{}]", qual_prefix, name, g.join(", "))
+            }
+        }
+        TypeExpr::Channel(inner) => format!("Channel[{}]", format_type_expr(inner)),
+        TypeExpr::Sum(variants) => {
+            let vs: Vec<String> = variants
+                .iter()
+                .map(|v| {
+                    if v.parameters.is_empty() {
+                        v.name.clone()
+                    } else {
+                        let ps: Vec<String> = v.parameters.iter().map(format_type_expr).collect();
+                        format!("{}({})", v.name, ps.join(", "))
+                    }
+                })
+                .collect();
+            vs.join(" | ")
+        }
+        TypeExpr::Product(fields) => {
+            let fs: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{}: {}", f.name, format_type_expr(&f.type_expr)))
+                .collect();
+            format!("struct {{ {} }}", fs.join(", "))
+        }
+    }
+}
+
+pub fn format_expr_compact(expr: &Expr) -> String {
+    match expr {
+        Expr::Literal(Literal::Int(i)) => i.to_string(),
+        Expr::Literal(Literal::Float(f)) => f.to_string(),
+        Expr::Literal(Literal::Bool(b)) => b.to_string(),
+        Expr::Literal(Literal::String(s)) => escape_json_str(s),
+        Expr::Variable(v) => v.clone(),
+        Expr::FieldAccess { base, field } => format!("{}.{}", format_expr_compact(base), field),
+        Expr::Unary { op, operand } => {
+            let op_s = match op {
+                UnaryOp::Not => "not ",
+                UnaryOp::Neg => "-",
+            };
+            format!("{}{}", op_s, format_expr_compact(operand))
+        }
+        Expr::Binary { op, left, right } => {
+            let op_s = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                BinaryOp::Div => "/",
+                BinaryOp::Mod => "%",
+                BinaryOp::Eq => "==",
+                BinaryOp::Neq => "!=",
+                BinaryOp::Lt => "<",
+                BinaryOp::Lte => "<=",
+                BinaryOp::Gt => ">",
+                BinaryOp::Gte => ">=",
+                BinaryOp::And => "and",
+                BinaryOp::Or => "or",
+            };
+            format!(
+                "{} {} {}",
+                format_expr_compact(left),
+                op_s,
+                format_expr_compact(right)
+            )
+        }
+        Expr::Call { callee, args } => {
+            let a: Vec<String> = args.iter().map(format_expr_compact).collect();
+            format!("{}({})", format_expr_compact(callee), a.join(", "))
+        }
+        _ => "<expr>".into(),
+    }
+}
+
+fn collect_caps_from_type(ty: &TypeExpr, out: &mut BTreeSet<String>) {
+    match ty {
+        TypeExpr::Simple { name, generics, .. } => {
+            if CAPABILITY_TYPES.contains(&name.as_str()) {
+                out.insert(name.clone());
+            }
+            for g in generics {
+                collect_caps_from_type(g, out);
+            }
+        }
+        TypeExpr::Channel(inner) => collect_caps_from_type(inner, out),
+        TypeExpr::Sum(variants) => {
+            for v in variants {
+                for p in &v.parameters {
+                    collect_caps_from_type(p, out);
+                }
+            }
+        }
+        TypeExpr::Product(fields) => {
+            for f in fields {
+                collect_caps_from_type(&f.type_expr, out);
+            }
+        }
+    }
+}
+
+fn summarize_params_and_caps(
+    params: &[Param],
+    ret: Option<&TypeExpr>,
+    global_caps: &mut BTreeSet<String>,
+) -> (Vec<String>, String, Vec<String>) {
+    let mut fn_caps = BTreeSet::new();
+    let mut param_strs = Vec::with_capacity(params.len());
+
+    for p in params {
+        let mut effective_ty = p.type_expr.clone();
+        if let (
+            Some(q),
+            TypeExpr::Simple {
+                qualifier: tq,
+                ..
+            },
+        ) = (&p.qualifier, &mut effective_ty)
+        {
+            if tq.is_none() {
+                *tq = Some(q.clone());
+            }
+        }
+        collect_caps_from_type(&effective_ty, &mut fn_caps);
+        collect_caps_from_type(&effective_ty, global_caps);
+        param_strs.push(format!("{}: {}", p.name, format_type_expr(&effective_ty)));
+    }
+
+    let ret_str = match ret {
+        Some(rt) => {
+            collect_caps_from_type(rt, &mut fn_caps);
+            collect_caps_from_type(rt, global_caps);
+            format_type_expr(rt)
+        }
+        None => "Unit".into(),
+    };
+
+    (param_strs, ret_str, fn_caps.into_iter().collect())
+}
+
+fn extract_contracts(contracts: &[ContractClause]) -> (Vec<String>, Vec<String>) {
+    let mut reqs = Vec::new();
+    let mut enss = Vec::new();
+    for c in contracts {
+        match c {
+            ContractClause::Requires(e) => reqs.push(format_expr_compact(e)),
+            ContractClause::Ensures(e) => enss.push(format_expr_compact(e)),
+        }
+    }
+    (reqs, enss)
+}
+
+fn scan_block_minted_caps(block: &Block, minted: &mut BTreeSet<String>) {
+    for stmt in &block.statements {
+        match &stmt.node {
+            Statement::Let { value, .. }
+            | Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value) => scan_expr_minted_caps(value, minted),
+            Statement::Return(Some(e)) => scan_expr_minted_caps(e, minted),
+            Statement::While { condition, body } => {
+                scan_expr_minted_caps(condition, minted);
+                scan_block_minted_caps(body, minted);
+            }
+            Statement::Sync(inner) => scan_block_minted_caps(inner, minted),
+            Statement::Return(None) | Statement::Break | Statement::Continue => {}
+        }
+    }
+}
+
+fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Call { callee, args } => {
+            if let Expr::Variable(name) = &**callee {
+                match name.as_str() {
+                    "fs_sandbox" => {
+                        minted.insert("FsCap".into());
+                    }
+                    "net_sandbox" => {
+                        minted.insert("NetCap".into());
+                    }
+                    "kv_open" | "kv_load_snapshot" => {
+                        minted.insert("KvStore".into());
+                    }
+                    "queue_open" => {
+                        minted.insert("QueueCap".into());
+                    }
+                    "sftp_connect" => {
+                        minted.insert("SftpCap".into());
+                    }
+                    "email_sandbox" => {
+                        minted.insert("EmailCap".into());
+                    }
+                    _ => {}
+                }
+            }
+            scan_expr_minted_caps(callee, minted);
+            for a in args {
+                scan_expr_minted_caps(a, minted);
+            }
+        }
+        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+            scan_expr_minted_caps(left, minted);
+            scan_expr_minted_caps(right, minted);
+        }
+        Expr::Unary { operand, .. } | Expr::FieldAccess { base: operand, .. } => {
+            scan_expr_minted_caps(operand, minted);
+        }
+        Expr::Index { base, index } => {
+            scan_expr_minted_caps(base, minted);
+            scan_expr_minted_caps(index, minted);
+        }
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            scan_expr_minted_caps(condition, minted);
+            scan_block_minted_caps(then_branch, minted);
+            if let Some(eb) = else_branch {
+                scan_block_minted_caps(eb, minted);
+            }
+        }
+        Expr::Block(b) => scan_block_minted_caps(b, minted),
+        Expr::ListLiteral(items) => {
+            for e in items {
+                scan_expr_minted_caps(e, minted);
+            }
+        }
+        Expr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                scan_expr_minted_caps(v, minted);
+            }
+        }
+        Expr::Path {
+            args: Some(list), ..
+        } => {
+            for a in list {
+                scan_expr_minted_caps(a, minted);
+            }
+        }
+        Expr::Match { target, arms } => {
+            scan_expr_minted_caps(target, minted);
+            for arm in arms {
+                scan_expr_minted_caps(&arm.body, minted);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Genera el Manifiesto AI-First de un programa `.nk` eliminando cuerpos e implementación interna
+/// (ahorro de tokens e inmunidad ante prompt-injection en comentarios de terceros).
+pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
+    let mut all_caps = BTreeSet::new();
+    let mut minted_caps = BTreeSet::new();
+    let mut interfaces = Vec::new();
+    let mut implementations = Vec::new();
+    let mut types = Vec::new();
+    let mut functions = Vec::new();
+
+    for decl in &prog.declarations {
+        match &decl.node {
+            TopLevelDecl::Import(_) => {}
+            TopLevelDecl::Struct(s) => {
+                for f in &s.fields {
+                    collect_caps_from_type(&f.type_expr, &mut all_caps);
+                }
+                let fs: Vec<String> = s
+                    .fields
+                    .iter()
+                    .map(|f| format!("{}: {}", f.name, format_type_expr(&f.type_expr)))
+                    .collect();
+                types.push(TypeSummary {
+                    name: s.name.clone(),
+                    kind: "struct".into(),
+                    detail: format!("{{ {} }}", fs.join(", ")),
+                    refinement: None,
+                });
+            }
+            TopLevelDecl::Type(t) => {
+                collect_caps_from_type(&t.type_expr, &mut all_caps);
+                let kind = match &t.type_expr {
+                    TypeExpr::Sum(_) => "adt",
+                    _ if t.refinement.is_some() => "refined",
+                    _ => "alias",
+                };
+                types.push(TypeSummary {
+                    name: t.name.clone(),
+                    kind: kind.into(),
+                    detail: format_type_expr(&t.type_expr),
+                    refinement: t.refinement.as_ref().map(format_expr_compact),
+                });
+            }
+            TopLevelDecl::Interface(iface) => {
+                let mut m_summaries = Vec::with_capacity(iface.methods.len());
+                for m in &iface.methods {
+                    let (params, return_type, capabilities) =
+                        summarize_params_and_caps(&m.params, m.return_type.as_ref(), &mut all_caps);
+                    let (requires, ensures) = extract_contracts(&m.contracts);
+                    m_summaries.push(FunctionSummary {
+                        name: m.name.clone(),
+                        is_task: false,
+                        params,
+                        return_type,
+                        requires,
+                        ensures,
+                        capabilities,
+                    });
+                }
+                interfaces.push(InterfaceSummary {
+                    name: iface.name.clone(),
+                    methods: m_summaries,
+                });
+            }
+            TopLevelDecl::Impl(imp) => {
+                for m in &imp.methods {
+                    let _ =
+                        summarize_params_and_caps(&m.params, m.return_type.as_ref(), &mut all_caps);
+                    scan_block_minted_caps(&m.body, &mut minted_caps);
+                }
+                implementations.push(ImplSummary {
+                    interface_name: imp.interface_name.clone(),
+                    target_type: imp.target_type.clone(),
+                    methods: imp.methods.iter().map(|m| m.name.clone()).collect(),
+                });
+            }
+            TopLevelDecl::Fn(f) => {
+                let (params, return_type, capabilities) =
+                    summarize_params_and_caps(&f.params, f.return_type.as_ref(), &mut all_caps);
+                scan_block_minted_caps(&f.body, &mut minted_caps);
+                let (requires, ensures) = extract_contracts(&f.contracts);
+                functions.push(FunctionSummary {
+                    name: f.name.clone(),
+                    is_task: false,
+                    params,
+                    return_type,
+                    requires,
+                    ensures,
+                    capabilities,
+                });
+            }
+            TopLevelDecl::Task(t) => {
+                let (params, return_type, capabilities) =
+                    summarize_params_and_caps(&t.params, None, &mut all_caps);
+                scan_block_minted_caps(&t.body, &mut minted_caps);
+                functions.push(FunctionSummary {
+                    name: t.name.clone(),
+                    is_task: true,
+                    params,
+                    return_type,
+                    requires: vec![],
+                    ensures: vec![],
+                    capabilities,
+                });
+            }
+        }
+    }
+
+    let capabilities_required: Vec<String> = all_caps.into_iter().collect();
+    let capabilities_minted: Vec<String> = minted_caps.into_iter().collect();
+    let pure_computation = capabilities_required.is_empty() && capabilities_minted.is_empty();
+
+    ModuleManifest {
+        file: file.to_string(),
+        pure_computation,
+        capabilities_required,
+        capabilities_minted,
+        interfaces,
+        implementations,
+        types,
+        functions,
+    }
+}
+
+impl ModuleManifest {
+    pub fn to_compact_text(&self) -> String {
+        let mut out = String::new();
+        out.push_str(&format!("# Nokyma AI Contract Header: {}\n", self.file));
+        if self.pure_computation {
+            out.push_str("security_profile: PURE_COMPUTATION (zero I/O capabilities)\n");
+        } else {
+            out.push_str(&format!(
+                "security_profile: CAPABILITY_GATED (required=[{}], minted=[{}])\n",
+                self.capabilities_required.join(", "),
+                self.capabilities_minted.join(", ")
+            ));
+        }
+
+        for t in &self.types {
+            match &t.refinement {
+                Some(r) => out.push_str(&format!("type {} = {} where {}\n", t.name, t.detail, r)),
+                None => out.push_str(&format!("{} {} = {}\n", t.kind, t.name, t.detail)),
+            }
+        }
+        for iface in &self.interfaces {
+            out.push_str(&format!("interface {} {{\n", iface.name));
+            for m in &iface.methods {
+                out.push_str(&format!(
+                    "  fn {}({}) -> {}\n",
+                    m.name,
+                    m.params.join(", "),
+                    m.return_type
+                ));
+                for r in &m.requires {
+                    out.push_str(&format!("    requires {}\n", r));
+                }
+                for e in &m.ensures {
+                    out.push_str(&format!("    ensures {}\n", e));
+                }
+            }
+            out.push_str("}\n");
+        }
+        for imp in &self.implementations {
+            match &imp.interface_name {
+                Some(iname) => out.push_str(&format!(
+                    "impl {} for {} [{}]\n",
+                    iname,
+                    imp.target_type,
+                    imp.methods.join(", ")
+                )),
+                None => out.push_str(&format!(
+                    "impl {} [{}]\n",
+                    imp.target_type,
+                    imp.methods.join(", ")
+                )),
+            }
+        }
+        for f in &self.functions {
+            let kw = if f.is_task { "task" } else { "fn" };
+            out.push_str(&format!(
+                "{} {}({}) -> {}\n",
+                kw,
+                f.name,
+                f.params.join(", "),
+                f.return_type
+            ));
+            for r in &f.requires {
+                out.push_str(&format!("  requires {}\n", r));
+            }
+            for e in &f.ensures {
+                out.push_str(&format!("  ensures {}\n", e));
+            }
+        }
+        out
+    }
+
+    pub fn to_json(&self) -> String {
+        let caps = join_json_strs(&self.capabilities_required);
+        let minted = join_json_strs(&self.capabilities_minted);
+        let types_json: Vec<String> = self
+            .types
+            .iter()
+            .map(|t| {
+                let ref_j = match &t.refinement {
+                    Some(r) => escape_json_str(r),
+                    None => "null".into(),
+                };
+                format!(
+                    "{{\"detail\":{},\"kind\":{},\"name\":{},\"refinement\":{}}}",
+                    escape_json_str(&t.detail),
+                    escape_json_str(&t.kind),
+                    escape_json_str(&t.name),
+                    ref_j
+                )
+            })
+            .collect();
+
+        let ifaces_json: Vec<String> = self
+            .interfaces
+            .iter()
+            .map(|i| {
+                let ms: Vec<String> = i.methods.iter().map(fn_summary_to_json).collect();
+                format!(
+                    "{{\"methods\":[{}],\"name\":{}}}",
+                    ms.join(","),
+                    escape_json_str(&i.name)
+                )
+            })
+            .collect();
+
+        let impls_json: Vec<String> = self
+            .implementations
+            .iter()
+            .map(|imp| {
+                let iname = match &imp.interface_name {
+                    Some(s) => escape_json_str(s),
+                    None => "null".into(),
+                };
+                format!(
+                    "{{\"interface\":{},\"methods\":[{}],\"target_type\":{}}}",
+                    iname,
+                    join_json_strs(&imp.methods),
+                    escape_json_str(&imp.target_type)
+                )
+            })
+            .collect();
+
+        let fns_json: Vec<String> = self.functions.iter().map(fn_summary_to_json).collect();
+
+        format!(
+            "{{\"capabilities_minted\":[{}],\"capabilities_required\":[{}],\"file\":{},\"functions\":[{}],\"implementations\":[{}],\"interfaces\":[{}],\"pure_computation\":{},\"types\":[{}]}}",
+            minted,
+            caps,
+            escape_json_str(&self.file),
+            fns_json.join(","),
+            impls_json.join(","),
+            ifaces_json.join(","),
+            self.pure_computation,
+            types_json.join(",")
+        )
+    }
+}
+
+fn fn_summary_to_json(f: &FunctionSummary) -> String {
+    let kind = if f.is_task { "task" } else { "fn" };
+    format!(
+        "{{\"capabilities\":[{}],\"ensures\":[{}],\"kind\":{},\"name\":{},\"params\":[{}],\"requires\":[{}],\"return_type\":{}}}",
+        join_json_strs(&f.capabilities),
+        join_json_strs(&f.ensures),
+        escape_json_str(kind),
+        escape_json_str(&f.name),
+        join_json_strs(&f.params),
+        join_json_strs(&f.requires),
+        escape_json_str(&f.return_type)
+    )
+}
+
+fn join_json_strs(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|s| escape_json_str(s))
+        .collect::<Vec<String>>()
+        .join(",")
+}

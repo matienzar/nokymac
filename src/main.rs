@@ -1,6 +1,7 @@
 use nokymac::diagnostics::Diagnostic;
 use nokymac::frontend::loader;
 use nokymac::ir::{lower, perceus};
+use nokymac::mcp;
 use nokymac::runtime::{bytecode, vm};
 use nokymac::semantic::typecheck;
 use std::env;
@@ -8,10 +9,12 @@ use std::path::Path;
 use std::process;
 
 fn print_usage() {
-    eprintln!("Uso: nokymac <comando> [opciones] <archivo.nk>");
+    eprintln!("Uso: nokymac <comando> [opciones] [archivo.nk]");
     eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
+    eprintln!("  inspect [--json] <archivo.nk>                      : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
     eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
+    eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
 }
 
 fn emit_diagnostic(diag: &Diagnostic, json_mode: bool) {
@@ -26,12 +29,25 @@ fn emit_diagnostic(diag: &Diagnostic, json_mode: bool) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() < 3 {
+    if args.len() < 2 {
         print_usage();
         process::exit(1);
     }
 
     let command = args[1].as_str();
+    if command == "mcp" {
+        if let Err(e) = mcp::run_stdio_server() {
+            eprintln!("❌ Error en servidor MCP: {}", e);
+            process::exit(1);
+        }
+        return;
+    }
+
+    if args.len() < 3 {
+        print_usage();
+        process::exit(1);
+    }
+
     let mut json_mode = false;
     let mut use_ir_vm = false;
     let mut limits = vm::VmLimits::default();
@@ -84,8 +100,11 @@ fn main() {
         }
     };
 
-    if !matches!(command, "check" | "run" | "disasm") {
-        eprintln!("❌ Comando desconocido: {}. Usa 'check', 'run' o 'disasm'.", command);
+    if !matches!(command, "check" | "inspect" | "run" | "disasm") {
+        eprintln!(
+            "❌ Comando desconocido: {}. Usa 'check', 'inspect', 'run', 'disasm' o 'mcp'.",
+            command
+        );
         print_usage();
         process::exit(1);
     }
@@ -126,6 +145,16 @@ fn main() {
             "Análisis superado. Módulos, interfaces, tipos, memoria lineal, concurrencia y contratos validados.",
         );
         emit_diagnostic(&diag, json_mode);
+        return;
+    }
+
+    if command == "inspect" {
+        let manifest = mcp::inspect_program(&filename, &ast);
+        if json_mode {
+            println!("{}", manifest.to_json());
+        } else {
+            print!("{}", manifest.to_compact_text());
+        }
         return;
     }
 

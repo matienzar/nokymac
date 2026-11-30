@@ -145,4 +145,25 @@ impl Validador for ValidadorLocal {
 }
 ```
 
+## 13. Seguridad Multi-Agente: Capacidades y Sobres Criptográficos (`HMAC-SHA256`)
+Nokyma elimina la **autoridad ambiental**: ninguna función puede acceder al exterior sin recibir un token de capacidad explícito:
+- **Sistema de ficheros (`FsCap`):** `fs_sandbox(raiz)`, `fs_narrow(cap, subdir)`, `fs_readonly(cap)`, `fs_is_readonly(cap)`, `fs_write_text` (escritura atómica), `fs_append_text`, `fs_read_text`, `fs_exists`, `fs_delete`, `fs_list_dir`. Bloquea `..`, rutas absolutas y escapes por *symlink*.
+- **Red (`NetCap`):** `net_sandbox(["127.0.0.1:*", "api.local:443"])`, `net_narrow(cap, sublista)`, `net_allows(cap, endpoint)`.
+- **Criptografía y Sobres Anti-MITM / Anti-Replay:** `sha256(str)`, `hmac_sha256(clave, msg)`, `constant_time_eq(a, b)`, `seal_envelope(secreto, emisor, seq, payload)` y `verify_envelope(secreto, sobre, min_seq) -> EnvelopeResult` (`Verified(emisor, seq, payload) | Rejected(motivo)`).
+
+## 14. Motor Matricial 2D Contiguo (`Matrix`) con Reutilización In-Place Perceus
+Matrices `f64` en orden fila-mayor sobre `Arc<Vec<f64>>`. Cuando Perceus pasa un `unique Matrix` en su último uso (`MoveVar`), las operaciones unarias/binarias reutilizan el buffer en memoria sin realojar (`in_place_reuses`):
+- Creación y acceso: `matrix_zeros(r, c)`, `matrix_fill(r, c, v)`, `matrix_identity(n)`, `matrix_from_list(r, c, xs)`, `matrix_to_list(m)`, `matrix_rows(m)`, `matrix_cols(m)`, `m.length`, `matrix_get(m, r, c)`, `matrix_set(m, r, c, v)`.
+- Álgebra e IA: `matrix_scale`, `matrix_relu`, `matrix_add`, `matrix_sub`, `matrix_hadamard`, `matrix_matmul` (orden cache-friendly `i-k-j`), `matrix_transpose`, `matrix_sum`, `matrix_dot`.
+
+## 15. JSON Canónico y Transacciones Lineales (`KvStore` / `unique KvTx`)
+- **JSON determinista (claves ordenadas alfabéticamente para firmas reproducibles):** `json_stringify(valor)`, `json_canonicalize(str)`, `json_valid(str)`, `json_has_key`, `json_get_str`, `json_get_int`, `json_get_float`, `json_get_bool`.
+- **Almacén transaccional con Rollback en `Drop`:** `kv_open()`, `kv_begin(store) -> unique KvTx`, `kv_tx_put`, `kv_tx_delete`, `kv_commit(tx)`, `kv_rollback(tx)`, `kv_get`, `kv_has`, `kv_len`, `kv_commit_count`, `kv_rollback_count`, `kv_save_snapshot`, `kv_load_snapshot`. Si un `unique KvTx` sale de ámbito sin `kv_commit`, `PERCEUS_DROP` ejecuta `ROLLBACK` automáticamente.
+
+## 16. Protocolos de Intercambio (`HTTP/1.1`, `QueueCap`, `SftpCap`, `EmailCap`)
+- **HTTP/REST (`NetCap`):** `http_listen(cap, addr)`, `http_listener_addr(srv)`, `http_accept_once(srv) -> HttpInbound::HttpReq(metodo, ruta, token, cuerpo, unique HttpReply)` (envía HTTP 500 automáticamente si `HttpReply` cae en `Drop` sin `http_respond`), `http_respond(reply, status, json)`, `http_get(cap, url) -> HttpResult`, `http_post_json(cap, url, json, token) -> HttpResult`.
+- **Colas Multi-Agente (`QueueCap`):** `queue_open(max_attempts)`, `queue_push(q, body)`, `queue_lease(q) -> QueueLease` (`QueueItem(unique QueueMsg) | QueueEmpty`), `queue_msg_body`, `queue_msg_attempts`, `queue_ack(msg)`, `queue_nack(msg)`, `queue_len`, `queue_dlq_len`, `queue_acked_count`, `queue_requeued_count`. Si `unique QueueMsg` muere en `Drop` sin `queue_ack`, se reencola automáticamente o pasa a *Dead-Letter Queue*.
+- **SFTP y Email:** `sftp_connect(net, ep, fs)`, `sftp_put` / `sftp_get` (con verificación de integridad `.sha256`), `sftp_list`; `email_sandbox(net, smtp_ep, dominios_permitidos, spool_fs)`, `email_send` (bloquea exfiltración a dominios externos e inyección CRLF), `email_sent_count`.
+
+
 

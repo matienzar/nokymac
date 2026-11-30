@@ -1,6 +1,6 @@
-# Arquitectura del Compilador (`nokymac v1.0`)
+# Arquitectura del Compilador y Runtime AI-Native (`nokymac` Fase 2)
 
-`nokymac` es un compilador multi-pasada escrito en Rust, diseñado bajo el principio de **separación estricta de responsabilidades**: cada fase transforma una representación bien definida en la siguiente y los archivos se mantienen pequeños y modulares.
+`nokymac` es un compilador multi-pasada, motor de ejecución y servidor **MCP (Model Context Protocol)** escrito en Rust con **cero dependencias pesadas** (`logos` y `serde` únicamente), estructurado en módulos pequeños y desacoplados listos para extraerse en repositorios independientes.
 
 ---
 
@@ -8,19 +8,20 @@
 
 ```mermaid
 flowchart TD
-    SRC["Archivos fuente .nk<br/>(multi-archivo con import)"] --> LOADER["1. Module Loader<br/>src/frontend/loader.rs<br/>(grafos diamante + detección ciclos)"]
-    LOADER --> LEX["2. Lexer (logos)<br/>src/frontend/lexer.rs"]
-    LEX --> PARSER["3. Parser LL(1)<br/>src/frontend/parser/"]
+    SRC["Archivos fuente .nk<br/>(import multi-archivo)"] --> LOADER["1. Module Loader<br/>src/frontend/loader.rs"]
+    LOADER --> LEX["2. Lexer + String Unescape<br/>src/frontend/lexer.rs"]
+    LEX --> PARSER["3. Parser LL(1)<br/>src/frontend/parser/<br/>(fn, task, struct, type, interface, impl)"]
     PARSER --> AST["AST Serializable<br/>src/frontend/ast.rs"]
-    AST --> TC["4. Type Checker + Linealidad<br/>+ Exhaustividad + Share-Nothing<br/>src/semantic/typecheck/"]
+    AST --> TC["4. Type Checker + Interfaces Liskov<br/>+ Linealidad + Share-Nothing<br/>src/semantic/typecheck/"]
+    TC -- "inspect / MCP" --> MCP["Introspección AI-First & Servidor MCP<br/>src/mcp/ (introspect.rs, server.rs)"]
     TC -- "Error" --> DIAG["Diagnósticos Humanos / --json<br/>src/diagnostics.rs"]
-    TC -- "Válido ✅" --> LOWER["5. Lowering + Contratos<br/>src/ir/lower/"]
-    LOWER --> IR["Nokyma IR<br/>src/ir/mod.rs"]
-    IR --> PERCEUS["6. Optimizador Perceus<br/>src/ir/perceus.rs<br/>(Dup / Drop / Move)"]
-    PERCEUS --> BCC["7a. Bytecode Compiler<br/>src/runtime/bytecode/compiler.rs"]
-    BCC --> BCVM["8a. Bytecode VM v1.0 (por defecto)<br/>src/runtime/bytecode/vm.rs"]
-    BCC --> DISASM["Desensamblador (disasm)<br/>src/runtime/bytecode/opcodes.rs"]
+    TC -- "Válido ✅" --> LOWER["5. Lowering + Herencia de Contratos<br/>src/ir/lower/"]
+    LOWER --> PERCEUS["6. Optimizador Perceus<br/>src/ir/perceus.rs<br/>(Dup / Drop RAII / Move In-Place)"]
+    PERCEUS --> BCC["7. Bytecode Compiler<br/>src/runtime/bytecode/compiler.rs"]
+    BCC --> BCVM["8a. Bytecode VM + VmLimits<br/>src/runtime/bytecode/vm.rs"]
     PERCEUS --> IRVM["8b. VM IR de Referencia (--ir)<br/>src/runtime/vm/"]
+    BCVM --> STDLIB["9. Runtime Host & Protocolos por Capacidades<br/>src/stdlib/ (caps, crypto, security, tensor, fs, json, kv_tx, http, queue, protocols)"]
+    IRVM --> STDLIB
 ```
 
 ---
@@ -28,52 +29,35 @@ flowchart TD
 ## 2. Mapa Modular del Código Fuente (`src/`)
 
 ### Frontend (`src/frontend/`)
-| Módulo | Responsabilidad |
+- `loader.rs`: resolución determinista de `import "ruta.nk"`, grafos diamante y detección de ciclos.
+- `lexer.rs`: tokenizador `logos` con des-escapado estándar de literales de texto (`\"`, `\\`, `\n`, `\r`, `\t`).
+- `ast.rs` y `parser/` (`mod.rs`, `decl.rs`, `stmt.rs`, `expr.rs`): soporte completo para `interface`, `impl [Interfaz for] Tipo`, tipos refinados, ADTs y pipelines `|> Tipo::metodo(...)`.
+
+### Semántica e Interfaces (`src/semantic/typecheck/`)
+- `mod.rs`, `stmt.rs`, `expr.rs`, `builtins_check.rs`: tipado estático de código de usuario y las >50 primitivas de `src/stdlib/`.
+- `interfaces.rs`: verificación de cobertura de `interface`, sustitución de `Self`, validación estricta de calificadores `unique`/`borrow` y **herencia automática de contratos `requires`/`ensures` (Liskov)**.
+- `linearity.rs`, `match_check.rs`, `captures.rs`: propiedad lineal *use-after-move*, exhaustividad de `match` (incluyendo ADTs nativos `EnvelopeResult`, `HttpResult`, `HttpInbound`, `QueueLease`) y aislamiento Share-Nothing.
+
+### IR y Perceus (`src/ir/`)
+- `lower/mod.rs`, `lower/interfaces.rs`, `lower/contracts.rs`: resolución estática de `instancia.metodo(...)` y `Tipo::metodo(...)` a símbolos canónicos `Tipo__metodo` (cero overhead de vtable) e inyección recursiva de contratos.
+- `perceus.rs`: análisis de *liveness* inverso que impulsa tanto la **reutilización in-place de `Matrix`** (`MoveVar`) como el **rollback/limpieza automática de recursos lineales** (`PERCEUS_DROP` sobre `KvTx`, `HttpReply` y `QueueMsg`).
+
+### Backends de Ejecución (`src/runtime/`)
+- `bytecode/` (`opcodes.rs`, `compiler.rs`, `vm.rs`): compilador de bytecode, desensamblador `disasm` y `BytecodeVm` con cuotas `VmLimits` (`max_steps`, `max_collection_items`) propagadas a hilos hijos.
+- `vm/` (`mod.rs`, `ops.rs`, `builtins.rs`, `match_eval.rs`, `concurrency.rs`): VM IR de referencia con paridad 100% verificada en [`tests/common/mod.rs`](../../tests/common/mod.rs).
+
+### Módulos de Plataforma y Protocolos (`src/stdlib/`) — *Listos para Extracción Multi-Repo*
+| Módulo | Responsabilidad (Futuro Crate) |
 | :--- | :--- |
-| `loader.rs` | Resuelve `import "ruta.nk"` relativos, deduplica grafos en diamante y aborta ante ciclos de importación. |
-| `lexer.rs` | Tokenizador determinista sobre `logos` con rangos de bytes (`Span`) exactos. |
-| `ast.rs` | Estructuras del AST (`Program`, `TopLevelDecl`, `Stmt`, `Expr`, `TypeExpr`, `Pattern`) serializables con `serde`. |
-| `parser/mod.rs` | Coordinación del parser descendente recursivo LL(1) y recuperación de `Span`. |
-| `parser/decl.rs` | Parseo de `import`, `fn` (con contratos), `task`, `struct`, `type` (sumas y refinados `where`). |
-| `parser/stmt.rs` | Parseo de `let`/`let mut`, asignaciones, `while`, `break`, `continue`, `return`, `spawn`, `sync`. |
-| `parser/expr.rs` | Precedencia de operadores, pipelines `|>`, `if`/`else if`/`else`, `match`, listas `[...]`, indexación y rutas `::`. |
+| `caps.rs` | `FsCap` (anti-*traversal* y *read-only*) y `NetCap` (*allowlist* con comodín de puerto `host:*`). |
+| `crypto.rs` & `security.rs` | `SHA-256` (FIPS 180-4), `HMAC-SHA256` (RFC 2104), `constant_time_eq` y sobres `seal_envelope` / `verify_envelope` (`nokyma-sec`). |
+| `tensor.rs` | Motor `Matrix` 2D `f64` contiguo con `matmul` cache-friendly y reutilización *in-place* Perceus (`nokyma-tensor`). |
+| `fs.rs` & `json.rs` | Escritura atómica en disco confinada por `FsCap` y parser/serializador JSON RFC 8259 canónico (`nokyma-fs`, `nokyma-json`). |
+| `kv_tx.rs` | `KvStore` y transacción lineal `unique KvTx` con `ROLLBACK` automático en `Drop` (`nokyma-kv`). |
+| `http.rs` | Cliente y servidor HTTP/1.1 sobre `std::net` con `unique HttpReply` auto-500 en `Drop` (`nokyma-http`). |
+| `queue.rs` | Cola multi-agente (`QueueCap` + `unique QueueMsg`) con auto-reencolado en `Drop` y *Dead-Letter Queue* (`nokyma-queue`). |
+| `protocols.rs` | Adaptadores `SftpCap` (con sidecar `.sha256`) y `EmailCap` anti-exfiltración y anti-CRLF (`nokyma-sftp`, `nokyma-email`). |
 
-### Análisis Semántico (`src/semantic/typecheck/`)
-| Módulo | Responsabilidad |
-| :--- | :--- |
-| `mod.rs` | Registro de firmas (`fn`, `task`, `struct`, enums, tipos refinados), tabla base de stdlib y validación de contratos (`requires`/`ensures`/`where`). |
-| `stmt.rs` | Validación de bloques, inmutabilidad estricta (`mut`), profundidad de bucle (`break`/`continue`) y flujos divergentes. |
-| `expr.rs` | Inferencia y verificación estricta de expresiones, operadores, `List[T]`, `Channel[T]`, `if/else` y llamadas stdlib. |
-| `linearity.rs` | Rastreo de propiedad lineal (`unique`/`borrow`): detección estática de *use-after-move*, bloqueo `borrow → unique` y consumo en `while`. |
-| `match_check.rs` | Tipado de patrones y verificación estática de exhaustividad sobre ADTs, `Bool` y comodín `_`. |
-| `captures.rs` | Análisis Share-Nothing: impide capturar o transferir referencias `borrow` a `spawn` o `send`. |
-
-### Representación Intermedia y Perceus (`src/ir/`)
-| Módulo | Responsabilidad |
-| :--- | :--- |
-| `mod.rs` | Definición de `IrModule`, `IrFunction`, `IrStmt` (incluyendo `Dup`/`Drop`/`Assert`/`Spawn`/`Sync`) e `IrExpr` (`Move`, etc.). |
-| `lower/mod.rs` | Traducción AST → IR, desugaring de pipelines `|>` y `list.push(...)`. |
-| `lower/contracts.rs` | Inyección recursiva de postcondiciones `ensures` en todos los puntos de retorno y sustitución de `value` para tipos refinados (`where`). |
-| `perceus.rs` | Análisis de *liveness* inverso con punto fijo en `while`, evaluación derecha-izquierda, aislamiento de patrones `match`, emisión de `Dup`/`Drop`/`Move` y rollback automático en ramas `if`. |
-
-### Backends de Ejecución y Runtime Compartido (`src/runtime/`)
-| Módulo | Responsabilidad |
-| :--- | :--- |
-| `bytecode/opcodes.rs` | ISA de pila (`OpCode`), `CompiledModule`/`CompiledFunction` y desensamblador determinista `disassemble`. |
-| `bytecode/compiler.rs` | Compilación de IR post-Perceus a bytecode plano con parcheo de saltos y desenrollado seguro de ámbitos `match`/`sync`. |
-| `bytecode/vm.rs` | **Bytecode VM v1.0**: bucle plano `while ip < code.len()`, pilas aisladas por frame, `MemoryStats` y ejecución concurrente en hilos OS. |
-| `vm/mod.rs` | **VM IR de referencia (`--ir`)**, enum `Value` (`Send + 'static`) y métricas `MemoryStats`. |
-| `vm/concurrency.rs` | `ChannelHandle` thread-safe (`mpsc` + `Arc<Mutex>`), captura de entorno para `spawn` y barrera estructurada `join_all`. |
-| `vm/ops.rs`, `vm/builtins.rs`, `vm/match_eval.rs` | Primitivas compartidas sin duplicación entre la Bytecode VM y la VM IR de referencia. |
-
-### Diagnósticos y CLI (`src/`)
-| Módulo | Responsabilidad |
-| :--- | :--- |
-| `diagnostics.rs` | Conversión `Span → (línea, columna, snippet)`, formato humano y serialización JSON determinista sin dependencias extra. |
-| `main.rs` | Interfaz CLI: `check [--json]`, `run [--ir]` y `disasm`. |
-
----
-
-## 3. Preparado para `v2.0` (Backend Nativo)
-
-El diseño desacoplado de **`Nokyma IR` post-Perceus** garantiza que el futuro backend nativo (Cranelift o codegen Rust/C) podrá consumir exactamente el mismo `IrModule` con las instrucciones `Dup`, `Drop`, `Move` y `Assert` ya resueltas, sin modificar el Frontend, el Type Checker ni el Optimizador Perceus.
+### Servidor MCP Nativo e Introspección (`src/mcp/`)
+- `introspect.rs`: genera el Manifiesto AI-First (`capabilities_required`, `capabilities_minted`, `pure_computation`, `interfaces`, `types`, `functions`) eliminando cuerpos y comentarios para ahorrar tokens y neutralizar *prompt-injection*.
+- `server.rs`: servidor JSON-RPC 2.0 sobre `stdio` (`nokymac mcp`) exponiendo `nokyma_check`, `nokyma_inspect`, `nokyma_run` (con cuotas por defecto) y `nokyma_disasm`.

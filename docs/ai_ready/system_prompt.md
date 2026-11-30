@@ -1,106 +1,76 @@
-# Nokyma System Prompt & Directives (`nokymac v1.0` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`Fase 2` — AI-Ready)
 
-Follow these rules strictly when generating Nokyma (`.nk`) code. Every rule below reflects the exact implementation of `nokymac v1.0`.
-
----
-
-## 1. Hard Syntax Rules (Zero-Tolerance)
-
-1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. `;` is a lexer error (`Token no reconocido: ';'`).
-2. **Immutability by Default:** Use `let x = 1`. Reassignment (`x = 2`) and `xs.push(v)` REQUIRE `let mut x = 1`. Function parameters are always immutable.
-3. **Empty Lists Require Explicit Type:** Write `let mut xs: List[Int] = []` (never `let mut xs = []`).
-4. **Refined Types Use Implicit `value`:**
-   - Valid: `type PositiveInt = Int where value > 0`
-   - Invalid: `type PositiveInt = Int where x > 0` (must be `value`).
-5. **Contracts (`requires` / `ensures`) Are On `fn` Only:**
-   - `ensures` binds the return value to implicit identifier `result`.
-   - `task` declarations do NOT take `requires`/`ensures` clauses directly; enforce contracts on `task` inputs via refined types (e.g. `unique escala: PositiveInt`) or by calling a contracted `fn` inside the `task`.
-6. **Qualifiers (`unique` / `borrow`) Placement:**
-   - In parameters: `fn f(unique a: Tensor, borrow b: Tensor) -> unique Tensor`
-   - In `let` type annotations: `let x: unique PositiveInt = 5` (qualifier goes inside the type expression, NOT before variable name).
-7. **Sum Types (ADTs) & Exhaustive `match`:**
-   - Declare: `type Resultado = Ok(Int) | Err(String)`
-   - Construct: `Resultado::Ok(42)` or `Resultado::Vacio` (no parens for unit variants).
-   - Match MUST be exhaustive (cover all variants, both `true`/`false` for `Bool`, or include `_` wildcard).
-8. **Modules:** Use top-level `import "relative/path.nk"` (no semicolon, relative to current file). Diamond imports are deduplicated; cycles fail compilation.
-9. **Operators:**
-   - Arithmetic: `+`, `-`, `*`, `/`, `%` (`%` is `Int` only; `+` also concatenates `String`).
-   - Comparisons: `>`, `<`, `>=`, `<=`, `==`, `!=` (operands must have identical type; no implicit `Int`/`Float` coercion — use `to_float`/`to_int`).
-   - Logical: `and`, `or`, `not` (NOT `&&`, `||`, `!`).
-   - Pipeline: `a |> f |> g(b)` desugars to `g(f(a), b)`.
+Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
 
 ---
 
-## 2. Builtin Stdlib Reference (`v1.0`)
+## 1. Hard Syntax & Semantic Rules
 
-| Function | Signature | Notes |
-| :--- | :--- | :--- |
-| `print` | `(T) -> Unit` | Prints human-readable value to stdout |
-| `to_string` | `(T) -> String` | Formats any value (`Int`, `Float`, `Bool`, `String`, `List`, `Struct`, `Enum`, `Tensor`) |
-| `to_int` | `(Int \| Float \| Bool \| String) -> Int` | Parses trimmed `String` or truncates `Float`; runtime error on invalid `String` |
-| `to_float` | `(Float \| Int \| String) -> Float` | Converts `Int` or parses trimmed `String`; rejects `Bool` at compile time |
-| `channel` | `() -> Channel[T]` | Requires explicit type annotation: `let ch: Channel[Int] = channel()` |
-| `send` | `(Channel[T], T) -> Unit` | Rejects `borrow`; consumes `unique` values |
-| `recv` | `(Channel[T]) -> T` | Blocking thread-safe receive |
-| `normalize` | `(unique Tensor) -> unique Tensor` | Native tensor primitive (consumes `unique`) |
-| `compute` | `(unique Tensor, Int) -> unique Tensor` | Native tensor primitive (consumes `unique`) |
-| `calculate_metrics` | `(borrow Tensor) -> Unit` | Native read-only metric primitive |
-
-Properties supported on values: `tensor.length -> Int`, `str.length -> Int`, `list.length -> Int`, `struct_val.field`.
-
----
-
-## 3. Common LLM Mistakes & Instant Fixes
-
-| Mistake | Compiler Phase & Symptom | Fix |
-| :--- | :--- | :--- |
-| Trailing `;` on statements | `lex`: `Token no reconocido: ';'` | Remove all `;` |
-| Using `&&`, `\|\|`, `!` | `lex`: unexpected token | Use `and`, `or`, `not` |
-| Reassigning `let x = 0` | `typecheck`: immutability error | Declare `let mut x = 0` |
-| `xs.push(v)` on immutable list | `typecheck`: immutability error | Declare `let mut xs: List[T] = []` |
-| `where x > 0` in refined type | `typecheck`: variable `x` not found | Use `where value > 0` |
-| `let unique x: T = ...` | `parse`: expected identifier | Write `let x: unique T = ...` |
-| Passing `borrow` to `task` / `spawn` / `send` | `typecheck`: Share-Nothing violation | Pass owned / `unique` value instead |
-| Reading a `unique` var after passing it to a consuming fn/`spawn`/`send` | `typecheck`: use-after-move | Use `borrow` helper before final move, or return owned value |
-| Missing variant arm in `match` | `typecheck`: non-exhaustive match | Add missing variant(s) or `_ => ...` |
-| `Int + Float` without conversion | `typecheck`: mismatched types | Explicitly wrap with `to_float(i)` or `to_int(f)` |
+1. **NO SEMICOLONS (`;`).** Statements are separated by newlines.
+2. **String Escapes:** Standard `\"`, `\\`, `\n`, `\r`, `\t`, `\/` are unescaped by the lexer.
+3. **Immutability by Default:** `let x = 1` is immutable; reassignment and `xs.push(v)` require `let mut`.
+4. **Refined Types Use Implicit `value`:** `type PositiveInt = Int where value > 0`.
+5. **Interfaces & Implementations (`interface` / `impl`):**
+   - Declare contracts with `Self`:
+     ```nokyma
+     interface Almacen {
+         fn guardar(borrow self: Self, k: String, v: String) -> Bool
+             requires k.length > 0
+     }
+     impl Almacen for MiStore {
+         fn guardar(borrow self: Self, k: String, v: String) -> Bool { ... }
+     }
+     ```
+   - Call via `instancia.metodo(...)`, `MiStore::metodo(instancia, ...)`, or `instancia |> MiStore::metodo(...)`.
+   - Every `impl` inherits all `requires` and `ensures` contracts from its `interface`.
+6. **Zero Ambient Authority (Capabilities):** Disk, network, queues, SFTP, and email require explicit capability handles (`FsCap`, `NetCap`, `QueueCap`, `SftpCap`, `EmailCap`).
+7. **Perceus Linear RAII Resources (`unique KvTx`, `unique HttpReply`, `unique QueueMsg`):**
+   - Must be consumed once (`kv_commit`/`kv_rollback`, `http_respond`, `queue_ack`/`queue_nack`) OR if dropped on an early `return`, Perceus `PERCEUS_DROP` triggers automatic rollback / HTTP 500 / message requeue!
 
 ---
 
-## 4. Autonomous Self-Correction Protocol
+## 2. Predeclared Platform Sum Types (ADTs)
 
-1. Generate the `.nk` file(s).
-2. Run `cargo run --quiet -- check --json <entry.nk>`.
-3. If `"ok":false`, read `phase`, `file`, `line`, `column`, `message`, `snippet` (see [`diagnostics_and_cli.md`](diagnostics_and_cli.md)), apply the targeted fix, and repeat step 2 until `"ok":true`.
-4. Run `cargo run --quiet -- run <entry.nk>` to validate runtime contracts (`requires`, `ensures`, `where`) and output.
+Available globally without `import` (must be matched exhaustively with `match`):
+- `EnvelopeResult`: `Verified(String, Int, String) | Rejected(String)` (`sender, seq, payload | reason`)
+- `HttpResult`: `HttpOk(Int, String) | HttpErr(String)` (`status, body | error`)
+- `HttpInbound`: `HttpReq(String, String, String, String, unique HttpReply)` (`method, path, token, body, reply`)
+- `QueueLease`: `QueueItem(unique QueueMsg) | QueueEmpty`
 
 ---
 
-## 5. Golden Minimal Template (`v1.0` Verified)
+## 3. Complete Stdlib Signature Reference
 
-```nokyma
-type Positivo = Int where value > 0
-type Estado = Ok(Int) | Error(String)
+### Core & Channels
+- `print(T) -> Unit`, `to_string(T) -> String`, `json_stringify(T) -> String`
+- `to_int(Int|Float|Bool|String) -> Int`, `to_float(Float|Int|String) -> Float`
+- `channel() -> Channel[T]`, `send(Channel[T], T) -> Unit`, `recv(Channel[T]) -> T`
 
-fn procesar(n: Positivo) -> Estado
-    requires n < 1000
-{
-    return Estado::Ok(n * 2)
-}
+### Capabilities & Multi-Agent Security (`HMAC-SHA256`)
+- `fs_sandbox(String) -> FsCap`, `fs_narrow(borrow FsCap, String) -> FsCap`, `fs_readonly(borrow FsCap) -> FsCap`, `fs_is_readonly(borrow FsCap) -> Bool`
+- `net_sandbox(List[String]) -> NetCap` (supports `"host:port"` and `"host:*"`), `net_narrow(borrow NetCap, List[String]) -> NetCap`, `net_allows(borrow NetCap, String) -> Bool`
+- `sha256(String) -> String`, `hmac_sha256(String, String) -> String`, `constant_time_eq(String, String) -> Bool`
+- `seal_envelope(secret: String, sender: String, seq: Int, payload: String) -> String` (`secret.length >= 8`)
+- `verify_envelope(secret: String, raw: String, min_seq: Int) -> EnvelopeResult`
 
-task worker(ch: Channel[Estado], unique entrada: Positivo) {
-    send(ch, procesar(entrada))
-}
+### 2D Contiguous `Matrix` (`f64` + Perceus In-Place Reuse)
+- `matrix_zeros(Int, Int) -> unique Matrix`, `matrix_fill(Int, Int, Float) -> unique Matrix`, `matrix_identity(Int) -> unique Matrix`
+- `matrix_from_list(Int, Int, List[Float]) -> unique Matrix`, `matrix_to_list(borrow Matrix) -> List[Float]`
+- `matrix_rows(borrow Matrix) -> Int`, `matrix_cols(borrow Matrix) -> Int`, `m.length -> Int`, `matrix_get(borrow Matrix, Int, Int) -> Float`
+- `matrix_set(unique Matrix, Int, Int, Float) -> unique Matrix`, `matrix_scale(unique Matrix, Float) -> unique Matrix`, `matrix_relu(unique Matrix) -> unique Matrix`
+- `matrix_add(unique Matrix, borrow Matrix) -> unique Matrix`, `matrix_sub(...)`, `matrix_hadamard(...)`
+- `matrix_matmul(borrow Matrix, borrow Matrix) -> unique Matrix`, `matrix_transpose(borrow Matrix) -> unique Matrix`, `matrix_sum(borrow Matrix) -> Float`, `matrix_dot(borrow Matrix, borrow Matrix) -> Float`
 
-fn main() -> Int {
-    let ch: Channel[Estado] = channel()
-    let v: unique Positivo = 21
-    sync {
-        spawn worker(ch, v)
-    }
-    return match recv(ch) {
-        Estado::Ok(x) => x,
-        Estado::Error(_) => 0,
-    }
-}
-```
+### Filesystem (`FsCap`), Canonical JSON & Linear `KvStore` / `KvTx`
+- `fs_write_text(borrow FsCap, String, String) -> Bool`, `fs_append_text(...) -> Bool`, `fs_read_text(borrow FsCap, String) -> String`, `fs_exists(...) -> Bool`, `fs_delete(...) -> Bool`, `fs_list_dir(borrow FsCap, String) -> List[String]`
+- `json_valid(String) -> Bool`, `json_canonicalize(String) -> String`, `json_has_key(String, String) -> Bool`, `json_get_str(String, String) -> String`, `json_get_int(...) -> Int`, `json_get_float(...) -> Float`, `json_get_bool(...) -> Bool`
+- `kv_open() -> KvStore`, `kv_get(borrow KvStore, String) -> String`, `kv_has(...) -> Bool`, `kv_len(borrow KvStore) -> Int`, `kv_commit_count(...) -> Int`, `kv_rollback_count(...) -> Int`
+- `kv_begin(borrow KvStore) -> unique KvTx`, `kv_tx_put(unique KvTx, String, String) -> unique KvTx`, `kv_tx_delete(unique KvTx, String) -> unique KvTx`, `kv_commit(unique KvTx) -> Bool`, `kv_rollback(unique KvTx) -> Bool`
+- `kv_save_snapshot(borrow KvStore, borrow FsCap, String) -> Bool`, `kv_load_snapshot(borrow FsCap, String) -> KvStore`
+
+### Exchange Protocols (`HTTP/1.1`, `QueueCap`, `SftpCap`, `EmailCap`)
+- `http_listen(borrow NetCap, String) -> HttpListener`, `http_listener_addr(borrow HttpListener) -> String`, `http_accept_once(borrow HttpListener) -> HttpInbound`, `http_respond(unique HttpReply, Int, String) -> Bool`
+- `http_get(borrow NetCap, String) -> HttpResult`, `http_post_json(borrow NetCap, String, String, String) -> HttpResult`
+- `queue_open(max_attempts: Int) -> QueueCap`, `queue_push(borrow QueueCap, String) -> Bool`, `queue_lease(borrow QueueCap) -> QueueLease`, `queue_msg_body(borrow QueueMsg) -> String`, `queue_msg_attempts(borrow QueueMsg) -> Int`, `queue_ack(unique QueueMsg) -> Bool`, `queue_nack(unique QueueMsg) -> Bool`, `queue_len(...)`, `queue_dlq_len(...)`, `queue_acked_count(...)`, `queue_requeued_count(...)`
+- `sftp_connect(borrow NetCap, String, borrow FsCap) -> SftpCap`, `sftp_put(borrow SftpCap, String, String) -> Bool`, `sftp_get(borrow SftpCap, String) -> String`, `sftp_list(borrow SftpCap, String) -> List[String]`
+- `email_sandbox(borrow NetCap, String, List[String], borrow FsCap) -> EmailCap`, `email_send(borrow EmailCap, String, String, String) -> Bool`, `email_sent_count(borrow EmailCap) -> Int`

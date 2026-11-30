@@ -48,3 +48,15 @@ Operates on `Nokyma IR` via backward liveness analysis (no GC, no runtime cycle 
    - Backed by thread-safe `mpsc::Sender` + `Arc<Mutex<mpsc::Receiver>>`.
    - `send(ch, val)` enforces `val: T`, rejects `borrow`, and consumes `unique` ownership.
    - `recv(ch)` blocks until a message of type `T` arrives.
+
+---
+
+## 4. Perceus RAII Linear Resources & Zero-Copy `Matrix` Reuse (`Fase 2`)
+
+1. **Zero-Copy `Matrix` Mutation (`in_place_reuses`):**
+   - `Matrix` wraps `Arc<Vec<f64>>`. When Perceus emits `MoveVar` (final use of `unique Matrix`), `Arc::try_unwrap` succeeds (`strong_count == 1`), mutating the `f64` buffer in-place with **0 heap allocations** (`matrix_scale`, `matrix_relu`, `matrix_add`, `matrix_sub`, `matrix_hadamard`, `matrix_set`).
+2. **Deterministic `PERCEUS_DROP` Cleanup on Linear Resources:**
+   - `unique KvTx`: if dropped without `kv_commit(tx)` (e.g. early `return` on validation failure), `Drop` executes **`ROLLBACK`** automatically and increments `rollbacks`.
+   - `unique HttpReply`: if dropped without `http_respond(reply, status, body)`, `Drop` writes **`HTTP/1.1 500 Internal Server Error`** and closes the TCP socket cleanly (never hangs clients).
+   - `unique QueueMsg`: if dropped without `queue_ack(msg)`, `Drop` **requeues** the message automatically (or moves it to the Dead-Letter Queue once `attempts >= max_attempts`).
+

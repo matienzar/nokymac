@@ -1,153 +1,149 @@
-# Nokyma (`nokymac`) — El Lenguaje de Sistemas y Plataforma **AI-First**
+# Nokyma (`nokymac` v2.0-rc / Fase 2 Completada) — El Lenguaje y Plataforma **AI-Native**
 
-> **Cero magia. Cero Garbage Collector. Cero lifetimes. Contratos ejecutables y diagnósticos máquina-legibles desde el compilador.**
+> **Un lenguaje pensado para millones de agentes LLM, ejecutado a velocidad de máquina y auditable de un vistazo por el ser humano.**
+> **Cero magia. Cero Garbage Collector. Cero lifetimes. Cero autoridad ambiental. Servidor MCP nativo integrado.**
 
-**Nokyma** (`.nk`) es un lenguaje de programación de sistemas y su compilador de referencia escrito en Rust (**`nokymac v1.0` operativo**), diseñado desde cero para resolver una brecha real de nuestra época: **los lenguajes y frameworks actuales se diseñaron hace décadas solo para humanos, y hoy frenan tanto a los equipos de ingeniería como a los agentes de IA.**
+Durante décadas, C, C++, Java, Python o PHP se diseñaron bajo el mismo paradigma: *un lenguaje pensado para humanos para ejecutarse en máquinas*, con **autoridad ambiental ilimitada** (cualquier función importada puede abrir ficheros, conexiones de red o mutar memoria compartida en secreto).
+
+**Nokyma (`.nk`)** invierte ese paradigma desde la raíz: es un lenguaje y runtime escrito en Rust pensado para que **agentes LLM generen, verifiquen e intercambien software complejo sin alucinaciones, sin fugas de recursos y blindados frente a agentes intrusos**, manteniendo un código vertical que cualquier ingeniero humano lee como un libro de arriba abajo.
 
 ---
 
-## 🎯 ¿Por qué existe Nokyma? (El Problema)
+## 🛡️ ¿Qué hace único a Nokyma para Enjambres de Millones de Agentes?
 
-Cuando un desarrollador humano o un agente de IA trabaja en un stack tradicional (ORMs mágicos, contenedores de inyección de dependencias reflexivos, middlewares ocultos, concurrencia con memoria compartida o sistemas de lifetimes complejos), ocurren tres problemas graves:
-
-1. **Fragmentación de contexto:** Entender un simple caso de uso obliga a saltar entre 8 o 12 archivos entre controladores, decoradores, repositorios, interceptores y configuración implícita. Las IAs desperdician ventana de contexto y cometen alucinaciones semánticas.
-2. **Seguridad cara o impredecible:** O se paga el coste de latencia/memoria de un Garbage Collector, o se paga la fricción cognitiva de anotaciones de *lifetimes* manuales donde tanto humanos como LLMs se atascan en ciclos interminables de errores del *borrow checker*.
-3. **Feedback poco estructurado:** Los compiladores rara vez ofrecen contratos de dominio ejecutables de primera clase ni salidas deterministas optimizadas para bucles autónomos de verificación y autocorrección.
-
-### La Propuesta de Nokyma: Velocidad para Humanos **y** Superpoderes para Agentes IA
-
-| Dimensión | Stacks Tradicionales | **Nokyma (`nokymac`)** |
+| Reto Real en Producción | Lenguajes Tradicionales (C++/Java/Python/JS) | **Nokyma (`nokymac` Fase 2 ✅)** |
 | :--- | :--- | :--- |
-| **Arquitectura** | Capas horizontales, DI reflexiva, magia implícita | **Vertical Scaffolding**: flujos explícitos de arriba a abajo, cero estado oculto |
-| **Memoria** | Garbage Collector (pausas) o Lifetimes manuales | **Perceus determinista** (`Dup` / `Drop` / `Move` in-place) + propiedad lineal (`unique` / `borrow`) |
-| **Concurrencia** | Memoria compartida + `Mutex` + *data races* | **Share-Nothing estricto**: `task`, `spawn`, barrera estructurada `sync` y `Channel[T]` |
-| **Reglas de negocio** | Dispersas en validadores externos y tests manuales | **Design by Contract nativo**: `requires`, `ensures` y tipos refinados (`where value > 0`) |
-| **Experiencia IA** | Errores en texto libre, sintaxis ambigua | **Diagnósticos `--json`**, gramática LL(1) limpia y documentación **AI-Ready** dedicada |
-
-> **¿Por qué esto acelera exponencialmente a las propias IAs?**
-> Un agente IA que escribe o mantiene código en Nokyma no tiene que "adivinar" qué hace un middleware oculto ni pelearse con anotaciones de vida útil. Todo el flujo está a la vista, las invariantes de negocio están incrustadas en el tipo (`type Precio = Float where value > 0.0`), y un solo comando (`nokymac check --json`) devuelve exactamente qué falló, en qué fase, archivo, línea y columna para autocorregirse en una sola iteración.
+| **Agentes intrusos / *Supply-Chain*** | Autoridad ambiental: cualquier librería lee `/etc` o abre sockets | **Object-Capability Security (`FsCap`, `NetCap`, `QueueCap`, `SftpCap`, `EmailCap`)**: sin el token en la firma es imposible hacer I/O |
+| **Agentes *Man-in-the-Middle* / *Replay*** | JSON sin orden garantizado + validación manual dispersa | **JSON canónico + Sobres `HMAC-SHA256` nativos (`seal_envelope` / `verify_envelope`)** con secuencia anti-*replay* |
+| **Agentes alucinados / Bucles infinitos** | Cuelgan el worker o agotan la RAM (*OOM*) | **Presupuestos deterministas en la VM (`--max-steps`, `--max-alloc`)** propagados incluso a hilos hijos (`spawn`) |
+| **Fugas de transacciones / sockets / colas** | `try/catch/finally` olvidados dejan locks colgados o pierden mensajes | **Perceus RAII determinista**: un `return` temprano dispara `PERCEUS_DROP`, haciendo **`ROLLBACK` en `KvTx`**, **HTTP 500 en `HttpReply`** y **reencolado/DLQ en `QueueMsg`** automáticamente |
+| **Álgebra y Matrices (CPU/RAM)** | Copias innecesarias en Python o punteros inseguros en C++ | **`Matrix` 2D contigua (`f64`)** donde el `Move` de Perceus reutiliza el buffer *in-place* con **0 realojamientos** |
+| **Protocolo con Agentes LLM y Coste de Tokens** | El LLM debe leer miles de líneas de código (riesgo de *prompt-injection*) | **`nokymac mcp` (JSON-RPC 2.0 `stdio`) + `nokymac inspect`**: extrae interfaces, contratos y perfil de capacidades sin cuerpos ni comentarios |
 
 ---
 
-## ✨ Un vistazo a Nokyma (Ejecutable hoy en `v1.0`)
+## ✨ Ejemplo Real Ejecutable Hoy (Interfaces + Contratos + Transacción con Rollback Perceus)
 
 ```nokyma
-type EscalaPositiva = Int where value > 0
-type ReporteLote = Exito(Int) | Vacio
+type PrecioValido = Float where value > 0.0
 
-task procesar_lote(canal: Channel[ReporteLote], unique escala: EscalaPositiva, base: Int) {
-    if base == 0 {
-        send(canal, ReporteLote::Vacio)
-    } else {
-        send(canal, ReporteLote::Exito(base * escala))
+interface ValidadorOrden {
+    fn es_valida(borrow self: Self, monto: PrecioValido) -> Bool
+        requires monto > 0.0
+}
+
+struct ReglaComercio { maximo: Float }
+
+impl ValidadorOrden for ReglaComercio {
+    fn es_valida(borrow self: Self, monto: PrecioValido) -> Bool {
+        return monto <= self.maximo
     }
+}
+
+fn registrar_orden(store: KvStore, regla: ReglaComercio, id: String, monto: PrecioValido) -> String {
+    let tx = kv_begin(store)
+    let tx = kv_tx_put(tx, "orden:" + id, to_string(monto))
+
+    if not regla.es_valida(monto) {
+        // Salida temprana SIN llamar a kv_commit(tx):
+        // El compilador inyecta PERCEUS_DROP tx -> ROLLBACK automático instantáneo!
+        return "RECHAZADA"
+    }
+
+    let ok = kv_commit(tx)
+    return "CONFIRMADA"
 }
 
 fn main() -> String {
-    let canal: Channel[ReporteLote] = channel()
-    let e1: unique EscalaPositiva = 3
-
-    sync {
-        spawn procesar_lote(canal, e1, 20) // `e1` se mueve de forma segura al hilo (Share-Nothing)
-    }
-
-    let reporte = recv(canal)
-    let texto = match reporte {
-        ReporteLote::Exito(p) => "Puntos=" + to_string(p),
-        ReporteLote::Vacio => "Sin datos",
-    }
-    print(texto)
-    return texto
+    let store = kv_open()
+    let regla = ReglaComercio { maximo: 500.0 }
+    let r1 = registrar_orden(store, regla, "A1", 999.0)
+    let r2 = registrar_orden(store, regla, "A2", 120.0)
+    return r1 + "|" + r2 + "|commits=" + to_string(kv_commit_count(store)) + ",rollbacks=" + to_string(kv_rollback_count(store))
 }
 ```
 
 ---
 
-## 🗺️ Plan Estratégico (Corto, Medio y Largo Plazo)
-
-Nokyma sigue una hoja de ruta pragmática y verificable por hitos. Cada fase entrega software real que compila y pasa tests antes de abrir la siguiente:
+## 🗺️ Estado Estratégico del Proyecto
 
 ```mermaid
 flowchart LR
-    F1["Fase 1 ✅ COMPLETADA<br/>Compilador nokymac v1.0<br/>(Perceus, Linealidad, Contratos,<br/>Share-Nothing, Módulos, Bytecode VM)"] --> F2["Fase 2 🚧 SIGUIENTE<br/>Framework AI-Ready Vertical<br/>(Host/FFI HTTP, JSON, SQL,<br/>Transacciones lineales con Rollback)"]
-    F2 --> F3["Fase 3 🔭 LARGO PLAZO<br/>Ecosistema y Nativo v2.0<br/>(Backend Cranelift/Nativo,<br/>Servidor LSP + MCP para IAs,<br/>Paquetes deterministas)"]
+    F1["Fase 1 ✅ COMPLETADA<br/>Compilador nokymac v1.0<br/>(Perceus, Linealidad, Contratos,<br/>ADTs/match, Share-Nothing, Bytecode VM)"] --> F2["Fase 2 ✅ COMPLETADA<br/>Runtime AI-Native, Interfaces, MCP y Protocolos<br/>(interface/impl, Caps, HMAC-SHA256, Matrix f64,<br/>FsCap/JSON/KvTx, HTTP/Queue/SFTP/Email, MCP)"]
+    F2 --> F3["Fase 3 🔭 PRÓXIMA FRONTERA<br/>Separación Multi-Repo + Nativo AOT<br/>(Extracción de crates por protocolo,<br/>Backend Cranelift/GPU, Registro de Paquetes Firmados)"]
 ```
 
-- **Corto plazo (Completado ✅ — `nokymac v1.0`):** Compilador multi-pasada en Rust con 63 tests de integración, sistema de tipos estricto, inmutabilidad por defecto (`mut`), listas/ADTs/`match` exhaustivo, linealidad `unique`/`borrow`, Perceus (`Dup`/`Drop`/`Move`), concurrencia real en hilos OS (`task`/`Channel[T]`/`spawn`/`sync`), módulos (`import`), stdlib mínima, diagnósticos `--json` y **Bytecode VM de pila** con desensamblador (`disasm`).
-- **Medio plazo (Próximo paso — Framework AI-Ready):** Construir sobre `nokymac v1.0` el primer framework backend **Share-Nothing y Cero Magia** (inspirado en [`demo/pet_shop/create_pet.nk`](demo/pet_shop/create_pet.nk)): capa host/FFI extensible para HTTP, JSON y SQL, transacciones de base de datos modeladas como tipos lineales (`Drop` = `ROLLBACK` automático), y derivación de contratos de API desde los propios tipos refinados.
-- **Largo plazo (Ecosistema & `v2.0`):** Compilación a código máquina nativo (Cranelift / codegen sobre el mismo `Nokyma IR`), servidor **LSP + MCP nativo** para que cualquier IDE o agente autónomo consulte tipos, contratos e IR en tiempo real, y benchmarks reproducibles de productividad humano+IA y rendimiento.
-
-👉 Consulta el detalle completo en [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md).
+- **Fase 1 (`nokymac v1.0` — Completada ✅):** Lenguaje core completo, `while`/`break`/`continue`, inmutabilidad `mut`, `List[T]`, ADTs + `match` exhaustivo, linealidad estricta `unique`/`borrow`, optimizador Perceus (`Dup`/`Drop`/`Move`), concurrencia real en hilos OS (`task`/`Channel[T]`/`spawn`/`sync`), módulos `import`, diagnósticos `--json` y **Bytecode VM**.
+- **Fase 2 (Runtime AI-Native, Seguridad Multi-Agente, Matrices, Protocolos y MCP — Completada ✅):**
+  - **Interfaces de primera clase (`interface` / `impl`)** con `Self`, despacho estático sin vtables y **herencia obligatoria Liskov de contratos `requires`/`ensures`**.
+  - **Seguridad Multi-Agente:** capacidades confinadas (`FsCap`, `NetCap`, `QueueCap`, `SftpCap`, `EmailCap`), criptografía pura en Rust (`SHA-256` FIPS 180-4, `HMAC-SHA256` RFC 2104, sobres autenticados anti-MITM y anti-*replay*), y cuotas `VmLimits` (`--max-steps`, `--max-alloc`).
+  - **Motor Matricial 2D (`Matrix`):** buffers `f64` contiguos con multiplicación cache-friendly `i-k-j` y reutilización *in-place* cero-copia guiada por Perceus.
+  - **Persistencia, JSON Canónico y Protocolos:** ficheros atómicos sandboxed, JSON RFC 8259 canónico, transacciones `KvTx` con rollback en `Drop`, HTTP/1.1 real sobre TCP con auto-500 en `Drop`, colas con auto-reencolado + *Dead-Letter Queue*, SFTP con sidecar SHA-256 y Email anti-exfiltración.
+  - **MCP Nativo e Introspección (`nokymac mcp` + `nokymac inspect`):** servidor JSON-RPC 2.0 sobre `stdio` e inspector semántico inmune a *prompt-injection* en comentarios.
+- **Fase 3 (Próxima etapa):** Extraer los módulos maduros de [`src/stdlib/`](src/stdlib/) a repositorios dedicados (`nokyma-tensor`, `nokyma-http`, `nokyma-sftp`, `nokyma-email`, `nokyma-queue`), compilación nativa AOT / aceleración GPU sobre `Nokyma IR`, y registro criptográfico de paquetes entre agentes.
 
 ---
 
 ## 📚 Documentación Dual: Human-Ready & AI-Ready
 
-Nokyma mantiene dos pistas documentales sincronizadas porque **humanos y LLMs leen y aprenden de forma distinta**:
-
 ### 👤 Para Humanos ([`docs/human_ready/`](docs/human_ready/))
-Diseñada para comprender el *porqué*, la arquitectura interna y aprender el lenguaje paso a paso:
-- [**Filosofía AI-First**](docs/human_ready/philosophy.md) — El manifiesto técnico: por qué abandonar la magia implícita y los lifetimes manuales.
-- [**Tutorial Rápido (Quickstart)**](docs/human_ready/tutorial.md) — De cero a concurrencia Share-Nothing, contratos y módulos en minutos.
-- [**Manual de Referencia del Lenguaje (LRM)**](docs/human_ready/language_reference.md) — Especificación completa de tipos, operadores, `match`, linealidad, concurrencia, módulos y stdlib.
-- [**Arquitectura del Compilador**](docs/human_ready/architecture.md) — Pipeline completo, diagramas y mapa modular de `src/`.
-- [**Plan Estratégico y Cómo Colaborar**](docs/human_ready/roadmap_and_contributing.md) — Hoja de ruta a medio/largo plazo, casos de uso objetivo y guía para colaboradores.
+- [**Filosofía AI-First**](docs/human_ready/philosophy.md) — Por qué superar la autoridad ambiental, la magia implícita y los lifetimes manuales.
+- [**Tutorial Rápido (Quickstart)**](docs/human_ready/tutorial.md) — Recorrido práctico desde contratos e interfaces hasta concurrencia, matrices y MCP.
+- [**Manual de Referencia del Lenguaje (LRM)**](docs/human_ready/language_reference.md) — Especificación completa del lenguaje y catálogo de capacidades/stdlib de Fase 2.
+- [**Arquitectura del Compilador y Runtime**](docs/human_ready/architecture.md) — Pipeline completo y mapa modular de `src/frontend/`, `src/semantic/`, `src/ir/`, `src/runtime/`, `src/stdlib/` y `src/mcp/`.
+- [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) — Hoja de ruta hacia la extracción multi-repo (Fase 3) y cómo colaborar.
 
 ### 🤖 Para Agentes de IA y LLMs ([`docs/ai_ready/`](docs/ai_ready/))
-Diseñada para máxima densidad semántica, cero ruido y mínima carga de tokens. Si vas a usar un agente IA para programar en Nokyma o contribuir a `nokymac`, dale estos archivos como contexto:
-- [**Índice de Entrada para Agentes (`docs/ai_ready/README.md`)**](docs/ai_ready/README.md) — Mapa rápido estilo `llms.txt` y protocolo de trabajo.
-- [**System Prompt y Directivas v1.0**](docs/ai_ready/system_prompt.md) — Reglas exactas de generación, errores típicos a evitar y checklist de código válido.
-- [**Gramática Formal EBNF**](docs/ai_ready/grammar.ebnf) — Producción 1:1 con el parser LL(1) actual.
-- [**Reglas de Memoria Perceus y Concurrencia**](docs/ai_ready/memory_rules.md) — Invariantes formales de `Dup`/`Drop`/`Move`, `unique`/`borrow` y `spawn`/`sync`.
-- [**Contrato CLI y Diagnósticos JSON**](docs/ai_ready/diagnostics_and_cli.md) — Esquema JSON exacto de `nokymac check --json` y bucle de autocorrección autónoma.
+Contexto de alta densidad y cero ruido pensado para consumo directo por agentes:
+- [**Índice de Entrada para Agentes (`docs/ai_ready/README.md`)**](docs/ai_ready/README.md) — Enrutamiento rápido de contexto e invariantes de ingeniería.
+- [**System Prompt y Catálogo Stdlib Completo**](docs/ai_ready/system_prompt.md) — Reglas sintácticas exactas, firmas de capacidades/matrices/protocolos y corrección de errores típicos.
+- [**Gramática Formal EBNF**](docs/ai_ready/grammar.ebnf) — Gramática LL(1) 1:1 con el parser actual (incluyendo `interface` e `impl`).
+- [**Reglas de Memoria Perceus, Capacidades y Concurrencia**](docs/ai_ready/memory_rules.md) — Semántica formal de `Drop` transaccional (`KvTx`, `HttpReply`, `QueueMsg`) e in-place `Matrix`.
+- [**Contrato CLI, `inspect` y Servidor MCP**](docs/ai_ready/diagnostics_and_cli.md) — Esquemas JSON de `check --json`, `inspect --json` y herramientas JSON-RPC 2.0 de `nokymac mcp`.
 
 ---
 
-## 🚀 Inicio Rápido (en 60 segundos)
+## 🚀 Uso Rápido del CLI y Servidor MCP
 
-**Requisito:** Rust (`cargo`) instalado.
+**Único requisito:** Rust (`cargo`) — **cero dependencias opacas** (solo `logos` y `serde` en `Cargo.toml`).
 
 ```bash
-# 1. Ejecutar toda la batería de validación (63 tests de integración)
+# 1. Ejecutar toda la batería modular de pruebas (85 tests de integración en 12 suites)
 cargo test
 
-# 2. Validación estática (formato humano o JSON AI-Ready)
-cargo run -- check demo/modular_app/main.nk
-cargo run -- check --json demo/modular_app/main.nk
+# 2. Extraer el Manifiesto AI-First de un módulo (interfaces, contratos y capacidades, 0 ruido)
+cargo run -- inspect demo/mcp_agent_contracts/main.nk
+cargo run -- inspect --json demo/multi_agent_mesh/main.nk
 
-# 3. Ejecutar en la Bytecode VM v1.0 (motor por defecto)
-cargo run -- run demo/modular_app/main.nk
+# 3. Validar estáticamente (humano o JSON)
+cargo run -- check --json demo/transactional_pet_shop/main.nk
 
-# 4. Ejecutar en la VM IR de referencia (con traza explícita de Perceus y contratos)
-cargo run -- run --ir demo/modular_app/main.nk
+# 4. Ejecutar con presupuesto determinista de seguridad (CPU steps + cuota de memoria)
+cargo run -- run --max-steps 50000 --max-alloc 16384 demo/multi_agent_mesh/main.nk
 
-# 5. Inspeccionar el bytecode compilado (PERCEUS_DUP/DROP, MOVE_VAR, ASSERT, SPAWN, SYNC)
-cargo run -- disasm demo/modular_app/main.nk
+# 5. Iniciar el servidor oficial Model Context Protocol (MCP) JSON-RPC 2.0 sobre stdio
+cargo run -- mcp
 ```
 
-### Demos Ejecutables Incluidos (`demo/`)
+### Catálogo de Demos Ejecutables (`demo/`)
 
 | Demo | Qué demuestra | Comando |
 | :--- | :--- | :--- |
 | [`hello_world.nk`](demo/hello_world.nk) | Pipelines `\|>`, `requires`/`ensures`, `unique`, `spawn`/`sync` | `cargo run -- run demo/hello_world.nk` |
 | [`loop_and_contracts.nk`](demo/loop_and_contracts.nk) | `while`, `break`/`continue`, `else if`, `Float`/`String`, `struct` | `cargo run -- run demo/loop_and_contracts.nk` |
-| [`result_and_lists.nk`](demo/result_and_lists.nk) | `List[T]` mutable/inmutable, Tipos Suma (ADTs) y `match` exhaustivo | `cargo run -- run demo/result_and_lists.nk` |
+| [`result_and_lists.nk`](demo/result_and_lists.nk) | `List[T]`, Tipos Suma (ADTs) y `match` exhaustivo | `cargo run -- run demo/result_and_lists.nk` |
 | [`linearity_and_refinements.nk`](demo/linearity_and_refinements.nk) | Tipos refinados (`where value > 0`), `unique` vs `borrow`, Perceus | `cargo run -- run demo/linearity_and_refinements.nk` |
 | [`concurrent_pipeline.nk`](demo/concurrent_pipeline.nk) | `task`, `Channel[T]`, hilos OS paralelos y barrera estructurada `sync` | `cargo run -- run demo/concurrent_pipeline.nk` |
-| [`modular_app/main.nk`](demo/modular_app/main.nk) | Multi-archivo (`import`), stdlib (`print`/`to_string`/`to_float`) y Bytecode VM | `cargo run -- run demo/modular_app/main.nk` |
-| [`pet_shop/create_pet.nk`](demo/pet_shop/create_pet.nk) | *Diseño conceptual (Fase 2)*: caso de uso backend vertical del futuro framework | Referencia estratégica |
+| [`modular_app/main.nk`](demo/modular_app/main.nk) | Multi-archivo (`import`), stdlib y Bytecode VM | `cargo run -- run demo/modular_app/main.nk` |
+| [`interfaces_and_contracts/main.nk`](demo/interfaces_and_contracts/main.nk) | `interface` / `impl`, `Self`, herencia Liskov de contratos | `cargo run -- run demo/interfaces_and_contracts/main.nk` |
+| [`secure_agents/main.nk`](demo/secure_agents/main.nk) | Sobres `HMAC-SHA256` bloqueando ataques MITM y *replay* entre agentes | `cargo run -- run demo/secure_agents/main.nk` |
+| [`matrix_compute/main.nk`](demo/matrix_compute/main.nk) | Álgebra `Matrix` 2D contigua, Perceus *in-place* e inferencia paralela | `cargo run -- run demo/matrix_compute/main.nk` |
+| [`transactional_pet_shop/main.nk`](demo/transactional_pet_shop/main.nk) | Caso Pet Shop real: JSON canónico + `KvTx` con `ROLLBACK` automático en `Drop` | `cargo run -- run demo/transactional_pet_shop/main.nk` |
+| [`multi_agent_mesh/main.nk`](demo/multi_agent_mesh/main.nk) | Microservicio HTTP/1.1 real + Cola transaccional + `KvStore` | `cargo run -- run demo/multi_agent_mesh/main.nk` |
+| [`mcp_agent_contracts/main.nk`](demo/mcp_agent_contracts/main.nk) | Herramienta pura lista para `nokymac inspect` y `nokymac mcp` | `cargo run -- inspect demo/mcp_agent_contracts/main.nk` |
 
 ---
 
 ## 🤝 Buscamos Apoyos y Colaboradores
 
-Nokyma es un proyecto abierto, ambicioso y pragmático. **No es un juguete teórico**: el compilador v1.0 ya compila, verifica memoria lineal, ejecuta hilos reales y corre sobre su propia Bytecode VM con 0 dependencias pesadas.
-
-Si te apasiona reimaginar cómo desarrollaremos software en la era de la IA, nos encantaría contar contigo en cualquiera de estas áreas:
-
-- **Ingeniería de Compiladores (Rust):** optimizaciones de IR/Bytecode, mejora de diagnósticos multi-archivo y futuro backend nativo (Cranelift/LLVM).
-- **Diseño del Framework AI-Ready (Fase 2):** capa host/FFI para HTTP, JSON, PostgreSQL/SQLite y recursos lineales (transacciones con rollback automático).
-- **Tooling para Agentes IA:** servidor LSP, integración **MCP (Model Context Protocol)** y benchmarks de generación de código con distintos LLMs.
-- **Documentación, Ejemplos y Comunidad:** casos de uso reales, tutoriales y difusión del proyecto.
-
-Lee [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) para ver nuestros principios no negociables y cómo empezar con tu primera aportación (o apunta a tu agente IA hacia [`docs/ai_ready/README.md`](docs/ai_ready/README.md)).
+Nokyma demuestra con código real y 85 tests de extremo a extremo que otro paradigma de programación para la era de los agentes IA es posible. Consulta [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) o conecta directamente tu agente IA a `nokymac mcp` y [`docs/ai_ready/README.md`](docs/ai_ready/README.md).
