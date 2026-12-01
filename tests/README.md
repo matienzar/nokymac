@@ -22,3 +22,5 @@ Para evitar ficheros monolíticos y mantener tiempos de compilación y diagnóst
 - `p2_04_fs_json_and_tx.rs` — Ficheros sandboxed (`FsCap`), JSON canónico y transacciones `KvTx` con rollback automático en `Drop`.
 - `p2_05_protocols_http_queue_sftp_email.rs` — HTTP/REST sobre TCP real, colas con `Ack`/`Nack` + DLQ, SFTP y Email.
 - `p2_06_mcp_server_and_introspection.rs` — Introspección AI-First (`nokymac inspect`) y servidor MCP JSON-RPC 2.0 (`nokymac mcp`).
+- `p2_07_postgres_mongo_outbox_cqrs.rs` — Drivers binarios nativos PostgreSQL v3.0 (`SCRAM-SHA-256`, `unique PgTx` con `ROLLBACK` automático en `Drop`) + MongoDB 7 (`OP_MSG`/`BSON`) + CRUD REST PetShop con Transactional Outbox E2E.
+- `p2_08_apidocs_generator.rs` — Generador determinista `nokymac doc` (Portal HTML, especificación OpenAPI 3.1.0 y referencias Markdown).

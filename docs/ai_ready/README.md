@@ -34,10 +34,13 @@ cargo run --quiet -- run --ir <path/to/file.nk>
 # Inspect compiled bytecode (verify PERCEUS_DUP/DROP, MOVE_VAR, ASSERT, SPAWN, SYNC)
 cargo run --quiet -- disasm <path/to/file.nk>
 
+# Generate API Docs Portal, OpenAPI 3.1 JSON & Stdlib/Modules Markdown
+cargo run --quiet -- doc --out docs/api demo
+
 # Launch official Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
 cargo run --quiet -- mcp
 
-# Full compiler & runtime regression suite (85 integration tests across 12 suites)
+# Full compiler & runtime regression suite (92 integration tests across 14 suites)
 cargo test
 ```
 
@@ -48,5 +51,5 @@ cargo test
 1. **Modular Files:** Keep responsibilities split across focused submodules (never bloat a single file).
 2. **Dual-VM Parity:** Any new IR construct or builtin MUST behave identically in `src/runtime/bytecode/` (default) and `src/runtime/vm/` (`--ir`). Share runtime helpers via `pub(crate)` in `src/runtime/vm/`.
 3. **Zero Unnecessary Crates:** `Cargo.toml` intentionally depends only on `logos` and `serde`.
-4. **Dual Documentation Sync:** Any syntax, semantic, or CLI change MUST update both `docs/ai_ready/` and `docs/human_ready/` and pass `cargo test` with 0 warnings.
-5. **Verified Reference Demos:** Never break existing demos in `demo/` (`hello_world.nk`, `loop_and_contracts.nk`, `result_and_lists.nk`, `linearity_and_refinements.nk`, `concurrent_pipeline.nk`, `modular_app/main.nk`). Note: `demo/pet_shop/create_pet.nk` is a Phase-2 conceptual design target, not executed by `v1.0` tests.
+4. **Dual Documentation & API Docs Sync:** Any syntax, semantic, or stdlib change MUST update `docs/ai_ready/`, `docs/human_ready/`, and `cargo run -- doc --out docs/api demo`, passing `cargo test` with 0 warnings.
+5. **Verified Reference Demos:** Never break existing demos in `demo/`, including the full-stack PostgreSQL + Transactional Outbox + MongoDB CQRS microservice in `demo/pet_shop/` (`server.nk`, `e2e_verify.nk`).

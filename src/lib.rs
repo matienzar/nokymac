@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod docgen;
 pub mod mcp;
 pub mod stdlib;
 

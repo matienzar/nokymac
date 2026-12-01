@@ -1,4 +1,5 @@
 use nokymac::diagnostics::Diagnostic;
+use nokymac::docgen;
 use nokymac::frontend::loader;
 use nokymac::ir::{lower, perceus};
 use nokymac::mcp;
@@ -14,6 +15,7 @@ fn print_usage() {
     eprintln!("  inspect [--json] <archivo.nk>                      : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
     eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
+    eprintln!("  doc [--out <dir>] [<ruta_nk_o_dir>]                : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
     eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
 }
 
@@ -41,6 +43,55 @@ fn main() {
             process::exit(1);
         }
         return;
+    }
+
+    if command == "doc" {
+        let mut out_dir = String::from("docs/api");
+        let mut target_path = String::from("demo");
+        let mut target_set = false;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--out" => {
+                    idx += 1;
+                    out_dir = args.get(idx).cloned().unwrap_or_else(|| {
+                        eprintln!("❌ '--out' requiere un directorio de salida.");
+                        process::exit(1);
+                    });
+                }
+                other if other.starts_with("--") => {
+                    eprintln!("❌ Opción desconocida para 'doc': {}", other);
+                    process::exit(1);
+                }
+                p => {
+                    if !target_set {
+                        target_path = p.to_string();
+                        target_set = true;
+                    } else {
+                        eprintln!("❌ Argumento extra inesperado en 'doc': {}", p);
+                        process::exit(1);
+                    }
+                }
+            }
+            idx += 1;
+        }
+
+        match docgen::generate_api_docs(Path::new(&target_path), Path::new(&out_dir)) {
+            Ok(summary) => {
+                println!(
+                    "✅ Documentación API generada en '{}': {} módulos, {} endpoints OpenAPI 3.1, {} primitivas stdlib.",
+                    summary.out_dir.display(),
+                    summary.modules_documented,
+                    summary.endpoints_discovered,
+                    summary.stdlib_primitives
+                );
+                return;
+            }
+            Err(e) => {
+                eprintln!("❌ {}", e);
+                process::exit(1);
+            }
+        }
     }
 
     if args.len() < 3 {

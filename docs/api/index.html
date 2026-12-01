@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nokyma API &amp; AI-First Contract Portal</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b33;
+      --panel-alt: #192342;
+      --text: #e8eefc;
+      --muted: #9fb0d6;
+      --accent: #5eead4;
+      --accent-2: #60a5fa;
+      --warn: #fbbf24;
+      --ok: #34d399;
+      --border: #26345e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    header {
+      padding: 2.5rem 1.5rem 1.75rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(160deg, #0f172a 0%, #131b33 100%);
+    }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.95rem; letter-spacing: -0.02em; }
+    h2 { margin-top: 2.25rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem; }
+    h3 { margin: 1.1rem 0 0.4rem; color: var(--accent); font-size: 1.05rem; }
+    p.lead { margin: 0 0 1.1rem; color: var(--muted); max-width: 820px; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1rem; }
+    .btn {
+      display: inline-block;
+      padding: 0.45rem 0.85rem;
+      border-radius: 6px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 0.9rem;
+      margin: 1.5rem 0;
+    }
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+    }
+    .stat-num { font-size: 1.65rem; font-weight: 700; color: var(--accent); }
+    .stat-label { font-size: 0.83rem; color: var(--muted); }
+    .search-box {
+      width: 100%;
+      padding: 0.7rem 0.95rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-size: 0.95rem;
+      margin-top: 0.5rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 0.9rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      margin-right: 0.4rem;
+    }
+    .badge-pure { background: rgba(52,211,153,0.16); color: var(--ok); }
+    .badge-cap { background: rgba(251,191,36,0.16); color: var(--warn); }
+    .badge-method { background: rgba(96,165,250,0.2); color: var(--accent-2); font-family: monospace; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+    }
+    pre {
+      background: #090d1a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.75rem;
+      overflow-x: auto;
+      margin: 0.55rem 0 0;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    footer {
+      margin-top: 3rem;
+      padding: 1.5rem;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>Nokyma (<code>nokymac</code>) — API &amp; AI-First Contract Reference</h1>
+    <p class="lead">
+      Portal autogenerado desde el AST, el verificador de tipos lineales Perceus y la tabla de primitivas nativas.
+      Diseñado simultáneamente para desarrolladores humanos y agentes LLM vía MCP.
+    </p>
+    <div class="nav-links">
+      <a class="btn" href="#rest-api">REST OpenAPI 3.1 (PetShop CQRS)</a>
+      <a class="btn" href="#modules">Módulos &amp; Contratos (.nk)</a>
+      <a class="btn" href="#stdlib">Librería Estándar &amp; Capacidades</a>
+      <a class="btn" href="openapi.json">Descargar openapi.json</a>
+      <a class="btn" href="stdlib_reference.md">stdlib_reference.md</a>
+      <a class="btn" href="modules_reference.md">modules_reference.md</a>
+      <a class="btn" href="rustdoc/nokymac/index.html">Internals Compiler Rustdoc</a>
+    </div>
+  </div>
+</header>
+<main class="container">
+  <div class="stats">
+    <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST Descubiertos</div></div>
+    <div class="stat-card"><div class="stat-num">19</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
+    <div class="stat-card"><div class="stat-num">113</div><div class="stat-label">Primitivas Nativas Stdlib</div></div>
+    <div class="stat-card"><div class="stat-num">Zero-Trust</div><div class="stat-label">FsCap · NetCap · EnvCap · PgTx</div></div>
+  </div>
+  <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, endpoints REST, interfaces o capacidades (ej. PgTx, mongo_upsert_doc, /pets, PURE_COMPUTATION)..." />
+  <h2 id="rest-api">1. Endpoints REST Autodescubiertos (OpenAPI 3.1)</h2>
+  <div class="card filterable">
+    <span class="badge badge-method">GET</span> <code>/health</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">GET</span> <code>/pets</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">GET</span> <code>/pets/{id}</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 400, 404]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">POST</span> <code>/outbox/flush</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 401]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">POST</span> <code>/pets</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">PUT</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+  </div>
+  <div class="card filterable">
+    <span class="badge badge-method">DELETE</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+  </div>
+  <h2 id="modules">2. Manifiestos de Módulos y Contratos Liskov (<code>.nk</code>)</h2>
+  <div class="card filterable">
+    <h3><code>demo/concurrent_pipeline.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/concurrent_pipeline.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt ResultadoTrabajo = Exito(Int) | Error(String)
+fn calcular_carga(id: Int) -&gt; Int
+  requires id &gt;= 0
+  ensures result &gt; 0
+task trabajador(id: Int, salida: Channel[ResultadoTrabajo]) -&gt; Unit
+fn main() -&gt; Int
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/hello_world.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/hello_world.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+fn calcular_factor(base: Int, umbral: Int) -&gt; Int
+  requires base &gt; 0
+  ensures result &gt; 0
+fn main(data: unique Tensor) -&gt; unique Tensor
+  requires data.length &gt; 0
+  ensures result.length &gt; 0
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/interfaces_and_contracts/main.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/interfaces_and_contracts/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type MontoPositivo = Int where value &gt; 0
+adt ResultadoPago = Aprobado(String) | Rechazado(String)
+struct PasarelaLocal = { comercio: String, tarifa: Int }
+struct PasarelaCripto = { red: String }
+interface PasarelaPago {
+  fn cobrar(self: borrow Self, orden_id: String, monto: MontoPositivo) -&gt; ResultadoPago
+    requires orden_id.length &gt; 0
+  fn comision_fija(self: borrow Self) -&gt; Int
+    ensures result &gt;= 0
+}
+impl PasarelaPago for PasarelaLocal [cobrar, comision_fija]
+impl PasarelaPago for PasarelaCripto [cobrar, comision_fija]
+fn extraer_recibo(r: ResultadoPago) -&gt; String
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/linearity_and_refinements.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/linearity_and_refinements.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type PositiveInt = Int where value &gt; 0
+type Porcentaje = Float where value &gt;= 0 and value &lt;= 100
+fn inspeccionar_tensor(data: borrow Tensor) -&gt; Int
+fn escalar_cantidad(cantidad: PositiveInt, factor: PositiveInt) -&gt; PositiveInt
+fn main(data: unique Tensor) -&gt; unique Tensor
+  requires data.length &gt; 0
+  ensures result.length &gt; 0
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/loop_and_contracts.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/loop_and_contracts.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct Resumen = { etiqueta: String, puntuacion: Float }
+fn clasificar_lote(total: Int) -&gt; String
+  requires total &gt;= 0
+  ensures result.length &gt; 0
+fn sumar_filtrados(limite: Int) -&gt; Int
+  requires limite &gt; 0
+  ensures result &gt; 0
+fn main() -&gt; Resumen
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/matrix_compute/main.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/matrix_compute/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct CapaDensa = { pesos: Matrix, sesgo: Matrix }
+interface CapaInferencia {
+  fn inferir(self: borrow Self, entrada: Matrix) -&gt; unique Matrix
+}
+impl CapaInferencia for CapaDensa [inferir]
+task ejecutar_inferencia(canal: Channel[Float], lote: unique Matrix, pesos: unique Matrix, sesgo: unique Matrix) -&gt; Unit
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/mcp_agent_contracts/main.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/mcp_agent_contracts/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type NivelConfianza = Float where value &gt;= 0 and value &lt;= 1
+struct DetectorAnomalias = { id_modelo: String, escala: Float }
+interface HerramientaAgente {
+  fn nombre_herramienta(self: borrow Self) -&gt; String
+    ensures result.length &gt; 0
+  fn puntuar_riesgo(self: borrow Self, caracteristicas: Matrix, pesos: Matrix) -&gt; NivelConfianza
+    requires caracteristicas.length &gt; 0
+}
+impl HerramientaAgente for DetectorAnomalias [nombre_herramienta, puntuar_riesgo]
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/modular_app/main.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/modular_app/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/modular_app/math_utils.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/modular_app/math_utils.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type EscalaPositiva = Int where value &gt; 0
+adt ReporteLote = Exito(Int) | Vacio
+fn calcular_media(valores: List[Int]) -&gt; Float
+  requires valores.length &gt; 0
+task procesar_lote(canal: Channel[ReporteLote], escala: unique EscalaPositiva, base: Int) -&gt; Unit
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/multi_agent_mesh/main.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[HttpListener, KvStore, QueueCap] mint=[KvStore, NetCap, QueueCap]</span></div>
+    <pre># Nokyma AI Contract Header: demo/multi_agent_mesh/main.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, KvStore, QueueCap], minted=[KvStore, NetCap, QueueCap])
+task gateway_rest(srv: HttpListener, cola: QueueCap, secreto: String) -&gt; Unit
+fn consumir_cola_en_db(cola: QueueCap, store: KvStore) -&gt; String
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/create_pet.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[PgCap] mint=[]</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/create_pet.nk
+security_profile: CAPABILITY_GATED (required=[PgCap], minted=[])
+struct RepoPostgresOutbox = { pg: PgCap }
+impl CommandStorePets for RepoPostgresOutbox [registrar_mascota, actualizar_mascota, eliminar_mascota]
+fn init_pg_schema(pg: PgCap) -&gt; Bool
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/domain.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/domain.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type PrecioMascota = Float where value &gt; 0
+type NombreMascota = String where value.length &gt; 0
+struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
+adt CmdResult = CmdOk(Int, String) | CmdErr(Int, String)
+interface CommandStorePets {
+  fn registrar_mascota(self: borrow Self, id: String, body_json: String) -&gt; CmdResult
+    requires id.length &gt; 0
+  fn actualizar_mascota(self: borrow Self, id: String, body_json: String) -&gt; CmdResult
+    requires id.length &gt; 0
+  fn eliminar_mascota(self: borrow Self, id: String) -&gt; CmdResult
+    requires id.length &gt; 0
+}
+interface QueryViewPets {
+  fn obtener_por_id(self: borrow Self, id: String) -&gt; String
+    requires id.length &gt; 0
+  fn listar_catalogo(self: borrow Self) -&gt; String
+}
+fn validar_precio_dominio(p: PrecioMascota) -&gt; Float
+  ensures result &gt; 0
+fn validar_nombre_dominio(n: NombreMascota) -&gt; String
+  ensures result.length &gt; 0
+fn serializar_mascota_vista(m: Mascota) -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/e2e_verify.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[HttpListener, MongoCap, PgCap] mint=[EnvCap, MongoCap, NetCap, PgCap]</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/e2e_verify.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, MongoCap, PgCap], minted=[EnvCap, MongoCap, NetCap, PgCap])
+task loop_servidor_e2e(srv: HttpListener, pg: PgCap, mongo: MongoCap, secreto: String) -&gt; Unit
+fn extraer_http(res: HttpResult) -&gt; String
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/handlers.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[HttpListener, HttpReply, MongoCap, PgCap] mint=[]</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/handlers.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -&gt; Bool
+fn extraer_id_ruta_pets(ruta: String) -&gt; String
+fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -&gt; Bool
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/outbox_relay.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[MongoCap, PgCap] mint=[]</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/outbox_relay.nk
+security_profile: CAPABILITY_GATED (required=[MongoCap, PgCap], minted=[])
+struct VistaMongoPets = { mongo: MongoCap }
+impl QueryViewPets for VistaMongoPets [obtener_por_id, listar_catalogo]
+fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -&gt; Int
+  ensures result &gt;= 0
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/pet_shop/server.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[] mint=[EnvCap, MongoCap, NetCap, PgCap]</span></div>
+    <pre># Nokyma AI Contract Header: demo/pet_shop/server.nk
+security_profile: CAPABILITY_GATED (required=[], minted=[EnvCap, MongoCap, NetCap, PgCap])
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/result_and_lists.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/result_and_lists.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt Resultado = Ok(Int) | Err(String)
+fn division_segura(a: Int, b: Int) -&gt; Resultado
+fn extraer_o_cero(r: Resultado) -&gt; Int
+  ensures result &gt;= 0
+fn main() -&gt; Int
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/secure_agents/main.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[] mint=[NetCap]</span></div>
+    <pre># Nokyma AI Contract Header: demo/secure_agents/main.nk
+security_profile: CAPABILITY_GATED (required=[], minted=[NetCap])
+task agente_planificador(bus: Channel[String], secreto: String) -&gt; Unit
+task agente_intruso_mitm(bus: Channel[String], paquete_interceptado: String) -&gt; Unit
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/transactional_pet_shop/main.nk</code></h3>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[KvStore] mint=[KvStore]</span></div>
+    <pre># Nokyma AI Contract Header: demo/transactional_pet_shop/main.nk
+security_profile: CAPABILITY_GATED (required=[KvStore], minted=[KvStore])
+type PrecioValido = Float where value &gt; 0
+struct Mascota = { id: String, nombre: String, categoria: String, precio: PrecioValido }
+adt RespuestaApi = Creado(String) | NoAutorizado(String) | DatosInvalidos(String)
+fn handle_create_pet(store: KvStore, secreto: String, sobre_firmado: String, min_seq: Int) -&gt; RespuestaApi
+fn describir(r: RespuestaApi) -&gt; String
+fn main() -&gt; String
+</pre>
+  </div>
+  <h2 id="stdlib">3. Referencia de Librería Estándar y Capacidades</h2>
+  <div class="card filterable">
+    <h3>Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;"> Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>fs_sandbox</code></td><td><code>fn fs_sandbox(String) -&gt; FsCap</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>fs_narrow</code></td><td><code>fn fs_narrow(borrow FsCap, String) -&gt; FsCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_readonly</code></td><td><code>fn fs_readonly(borrow FsCap) -&gt; FsCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_is_readonly</code></td><td><code>fn fs_is_readonly(borrow FsCap) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>net_sandbox</code></td><td><code>fn net_sandbox(List[String]) -&gt; NetCap</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>net_narrow</code></td><td><code>fn net_narrow(borrow NetCap, List[String]) -&gt; NetCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>net_allows</code></td><td><code>fn net_allows(borrow NetCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>env_sandbox</code></td><td><code>fn env_sandbox(List[String]) -&gt; EnvCap</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>env_get_or</code></td><td><code>fn env_get_or(borrow EnvCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>sha256</code></td><td><code>fn sha256(String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>hmac_sha256</code></td><td><code>fn hmac_sha256(String, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>constant_time_eq</code></td><td><code>fn constant_time_eq(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>seal_envelope</code></td><td><code>fn seal_envelope(String, String, Int, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>verify_envelope</code></td><td><code>fn verify_envelope(String, String, Int) -&gt; EnvelopeResult</code></td><td>Valor puro / inmutable</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>PostgreSQL v3.0 &amp; Outbox Lineal (`PgCap` / `unique PgTx`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>pg_connect</code></td><td><code>fn pg_connect(borrow NetCap, String, String, String, String) -&gt; PgCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>pg_exec</code></td><td><code>fn pg_exec(borrow PgCap, String, List[String]) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>pg_query_json</code></td><td><code>fn pg_query_json(borrow PgCap, String, List[String]) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>pg_begin</code></td><td><code>fn pg_begin(borrow PgCap) -&gt; unique PgTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>pg_tx_exec</code></td><td><code>fn pg_tx_exec(unique PgTx, String, List[String]) -&gt; unique PgTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>pg_tx_query_json</code></td><td><code>fn pg_tx_query_json(borrow PgTx, String, List[String]) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>pg_commit</code></td><td><code>fn pg_commit(unique PgTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>pg_rollback</code></td><td><code>fn pg_rollback(unique PgTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>mongo_connect</code></td><td><code>fn mongo_connect(borrow NetCap, String, String) -&gt; MongoCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>mongo_upsert_doc</code></td><td><code>fn mongo_upsert_doc(borrow MongoCap, String, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>mongo_find_one</code></td><td><code>fn mongo_find_one(borrow MongoCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>mongo_find_all</code></td><td><code>fn mongo_find_all(borrow MongoCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>mongo_delete_one</code></td><td><code>fn mongo_delete_one(borrow MongoCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>http_listen</code></td><td><code>fn http_listen(borrow NetCap, String) -&gt; HttpListener</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_listener_addr</code></td><td><code>fn http_listener_addr(borrow HttpListener) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_accept_once</code></td><td><code>fn http_accept_once(borrow HttpListener) -&gt; HttpInbound</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_respond</code></td><td><code>fn http_respond(unique HttpReply, Int, String) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>http_get</code></td><td><code>fn http_get(borrow NetCap, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_post_json</code></td><td><code>fn http_post_json(borrow NetCap, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_put_json</code></td><td><code>fn http_put_json(borrow NetCap, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_delete</code></td><td><code>fn http_delete(borrow NetCap, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>http_request</code></td><td><code>fn http_request(borrow NetCap, String, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>JSON Canónico Determinista (RFC 8259)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>json_valid</code></td><td><code>fn json_valid(String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_canonicalize</code></td><td><code>fn json_canonicalize(String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_has_key</code></td><td><code>fn json_has_key(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_get_str</code></td><td><code>fn json_get_str(String, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_get_int</code></td><td><code>fn json_get_int(String, String) -&gt; Int</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_get_float</code></td><td><code>fn json_get_float(String, String) -&gt; Float</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_get_bool</code></td><td><code>fn json_get_bool(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_array_len</code></td><td><code>fn json_array_len(String) -&gt; Int</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>json_array_get</code></td><td><code>fn json_array_get(String, Int) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Sistema de Ficheros Atómico Confinado (`FsCap`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>fs_write_text</code></td><td><code>fn fs_write_text(borrow FsCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_append_text</code></td><td><code>fn fs_append_text(borrow FsCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_read_text</code></td><td><code>fn fs_read_text(borrow FsCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_exists</code></td><td><code>fn fs_exists(borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_delete</code></td><td><code>fn fs_delete(borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fs_list_dir</code></td><td><code>fn fs_list_dir(borrow FsCap, String) -&gt; List[String]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>kv_open</code></td><td><code>fn kv_open() -&gt; KvStore</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>kv_get</code></td><td><code>fn kv_get(borrow KvStore, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_has</code></td><td><code>fn kv_has(borrow KvStore, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_len</code></td><td><code>fn kv_len(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_commit_count</code></td><td><code>fn kv_commit_count(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_rollback_count</code></td><td><code>fn kv_rollback_count(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_begin</code></td><td><code>fn kv_begin(borrow KvStore) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>kv_tx_put</code></td><td><code>fn kv_tx_put(unique KvTx, String, String) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>kv_tx_delete</code></td><td><code>fn kv_tx_delete(unique KvTx, String) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>kv_commit</code></td><td><code>fn kv_commit(unique KvTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>kv_rollback</code></td><td><code>fn kv_rollback(unique KvTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>kv_save_snapshot</code></td><td><code>fn kv_save_snapshot(borrow KvStore, borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>kv_load_snapshot</code></td><td><code>fn kv_load_snapshot(borrow FsCap, String) -&gt; KvStore</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>queue_open</code></td><td><code>fn queue_open(Int) -&gt; QueueCap</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>queue_push</code></td><td><code>fn queue_push(borrow QueueCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_lease</code></td><td><code>fn queue_lease(borrow QueueCap) -&gt; QueueLease</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_msg_body</code></td><td><code>fn queue_msg_body(borrow QueueMsg) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_msg_attempts</code></td><td><code>fn queue_msg_attempts(borrow QueueMsg) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_ack</code></td><td><code>fn queue_ack(unique QueueMsg) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>queue_nack</code></td><td><code>fn queue_nack(unique QueueMsg) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>queue_len</code></td><td><code>fn queue_len(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_dlq_len</code></td><td><code>fn queue_dlq_len(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_acked_count</code></td><td><code>fn queue_acked_count(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>queue_requeued_count</code></td><td><code>fn queue_requeued_count(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>sftp_connect</code></td><td><code>fn sftp_connect(borrow NetCap, String, borrow FsCap) -&gt; SftpCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>sftp_put</code></td><td><code>fn sftp_put(borrow SftpCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>sftp_get</code></td><td><code>fn sftp_get(borrow SftpCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>sftp_list</code></td><td><code>fn sftp_list(borrow SftpCap, String) -&gt; List[String]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>email_sandbox</code></td><td><code>fn email_sandbox(borrow NetCap, String, List[String], borrow FsCap) -&gt; EmailCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>email_send</code></td><td><code>fn email_send(borrow EmailCap, String, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>email_sent_count</code></td><td><code>fn email_sent_count(borrow EmailCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>matrix_zeros</code></td><td><code>fn matrix_zeros(Int, Int) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_fill</code></td><td><code>fn matrix_fill(Int, Int, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_identity</code></td><td><code>fn matrix_identity(Int) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_from_list</code></td><td><code>fn matrix_from_list(Int, Int, List[Float]) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_to_list</code></td><td><code>fn matrix_to_list(borrow Matrix) -&gt; List[Float]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_rows</code></td><td><code>fn matrix_rows(borrow Matrix) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_cols</code></td><td><code>fn matrix_cols(borrow Matrix) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_get</code></td><td><code>fn matrix_get(borrow Matrix, Int, Int) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_set</code></td><td><code>fn matrix_set(unique Matrix, Int, Int, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_scale</code></td><td><code>fn matrix_scale(unique Matrix, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_relu</code></td><td><code>fn matrix_relu(unique Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_add</code></td><td><code>fn matrix_add(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_sub</code></td><td><code>fn matrix_sub(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_hadamard</code></td><td><code>fn matrix_hadamard(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_matmul</code></td><td><code>fn matrix_matmul(borrow Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_transpose</code></td><td><code>fn matrix_transpose(borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_sum</code></td><td><code>fn matrix_sum(borrow Matrix) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>matrix_dot</code></td><td><code>fn matrix_dot(borrow Matrix, borrow Matrix) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Primitivas Base, Strings y Concurrencia</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>recv</code></td><td><code>fn recv(ch: Channel[T]) -&gt; T</code></td><td>Recepción bloqueante tipada</td></tr>
+        <tr class="filterable-row"><td><code>send</code></td><td><code>fn send(ch: Channel[T], unique msg: T) -&gt; Unit</code></td><td>Transfiere propiedad al canal</td></tr>
+        <tr class="filterable-row"><td><code>channel</code></td><td><code>fn channel[T]() -&gt; Channel[T]</code></td><td>Canal Share-Nothing entre tasks</td></tr>
+        <tr class="filterable-row"><td><code>to_float</code></td><td><code>fn to_float(val: Int | Float | String) -&gt; Float</code></td><td>Conversión explícita</td></tr>
+        <tr class="filterable-row"><td><code>to_int</code></td><td><code>fn to_int(val: Int | Float | Bool | String) -&gt; Int</code></td><td>Conversión explícita</td></tr>
+        <tr class="filterable-row"><td><code>json_stringify</code></td><td><code>fn json_stringify(val: T) -&gt; String</code></td><td>JSON canónico determinista</td></tr>
+        <tr class="filterable-row"><td><code>to_string</code></td><td><code>fn to_string(val: T) -&gt; String</code></td><td>Polimórfica</td></tr>
+        <tr class="filterable-row"><td><code>print</code></td><td><code>fn print(val: T) -&gt; Unit</code></td><td>Polimórfica</td></tr>
+        <tr class="filterable-row"><td><code>normalize</code></td><td><code>fn normalize(unique Tensor) -&gt; unique Tensor</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>compute</code></td><td><code>fn compute(unique Tensor, Int) -&gt; unique Tensor</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>calculate_metrics</code></td><td><code>fn calculate_metrics(borrow Tensor) -&gt; Unit</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>str_starts_with</code></td><td><code>fn str_starts_with(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>str_slice</code></td><td><code>fn str_slice(String, Int, Int) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+<footer>
+  Generado automáticamente por <code>nokymac doc</code> · Arquitectura AI-First con Memoria Lineal Perceus y Seguridad Basada en Capacidades.
+</footer>
+<script>
+  const input = document.getElementById('filterInput');
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    document.querySelectorAll('.filterable').forEach(card => {
+      const text = card.textContent.toLowerCase();
+      card.style.display = (!q || text.includes(q)) ? '' : 'none';
+    });
+  });
+</script>
+</body>
+</html>

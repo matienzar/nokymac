@@ -12,6 +12,7 @@ This specification defines the CLI commands, JSON schemas, and **Model Context P
 | `nokymac inspect [--json] <file.nk>` | Emit AI-First contract header (interfaces, contracts, capabilities; **0 body/comments**) |
 | `nokymac run [--ir] [--max-steps N] [--max-alloc N] <file.nk>` | Execute on `BytecodeVm` (or `--ir`) with optional CPU/memory quotas |
 | `nokymac disasm <file.nk>` | Deterministic bytecode & Perceus (`PERCEUS_DUP`/`DROP`/`MOVE_VAR`) listing |
+| `nokymac doc [--out <dir>] [<path>]` | Auto-generate HTML API Portal, OpenAPI 3.1.0 JSON (`openapi.json`), and Stdlib/Module Markdown |
 | `nokymac mcp` | Start official **MCP JSON-RPC 2.0 server** over `stdio` |
 
 ---

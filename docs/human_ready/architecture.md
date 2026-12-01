@@ -49,15 +49,18 @@ flowchart TD
 ### Módulos de Plataforma y Protocolos (`src/stdlib/`) — *Listos para Extracción Multi-Repo*
 | Módulo | Responsabilidad (Futuro Crate) |
 | :--- | :--- |
-| `caps.rs` | `FsCap` (anti-*traversal* y *read-only*) y `NetCap` (*allowlist* con comodín de puerto `host:*`). |
+| `caps.rs` | `FsCap` (anti-*traversal* y *read-only*), `NetCap` (*allowlist* `host:*`) y `EnvCap` (*allowlist* de variables de entorno). |
 | `crypto.rs` & `security.rs` | `SHA-256` (FIPS 180-4), `HMAC-SHA256` (RFC 2104), `constant_time_eq` y sobres `seal_envelope` / `verify_envelope` (`nokyma-sec`). |
 | `tensor.rs` | Motor `Matrix` 2D `f64` contiguo con `matmul` cache-friendly y reutilización *in-place* Perceus (`nokyma-tensor`). |
-| `fs.rs` & `json.rs` | Escritura atómica en disco confinada por `FsCap` y parser/serializador JSON RFC 8259 canónico (`nokyma-fs`, `nokyma-json`). |
+| `fs.rs` & `json.rs` | Escritura atómica en disco confinada por `FsCap` y parser/serializador JSON RFC 8259 canónico + arrays (`nokyma-fs`, `nokyma-json`). |
 | `kv_tx.rs` | `KvStore` y transacción lineal `unique KvTx` con `ROLLBACK` automático en `Drop` (`nokyma-kv`). |
-| `http.rs` | Cliente y servidor HTTP/1.1 sobre `std::net` con `unique HttpReply` auto-500 en `Drop` (`nokyma-http`). |
+| `postgres/` (`wire.rs`, `scram.rs`, `mod.rs`) | Driver nativo PostgreSQL v3.0 con `SCRAM-SHA-256`, consultas parametrizadas (`$1..$n`) y transacción lineal `unique PgTx` con `ROLLBACK` automático en `PERCEUS_DROP` (`nokyma-postgres`). |
+| `mongodb/` (`bson.rs`, `mod.rs`) | Driver nativo MongoDB `OP_MSG` (`opCode=2013`) + codificador/decodificador `BSON` para proyecciones CQRS idempotentes (`nokyma-mongodb`). |
+| `http.rs` | Cliente y servidor HTTP/1.1 (`GET`/`POST`/`PUT`/`DELETE`) sobre `std::net` con `unique HttpReply` auto-500 en `Drop` (`nokyma-http`). |
 | `queue.rs` | Cola multi-agente (`QueueCap` + `unique QueueMsg`) con auto-reencolado en `Drop` y *Dead-Letter Queue* (`nokyma-queue`). |
 | `protocols.rs` | Adaptadores `SftpCap` (con sidecar `.sha256`) y `EmailCap` anti-exfiltración y anti-CRLF (`nokyma-sftp`, `nokyma-email`). |
 
-### Servidor MCP Nativo e Introspección (`src/mcp/`)
-- `introspect.rs`: genera el Manifiesto AI-First (`capabilities_required`, `capabilities_minted`, `pure_computation`, `interfaces`, `types`, `functions`) eliminando cuerpos y comentarios para ahorrar tokens y neutralizar *prompt-injection*.
-- `server.rs`: servidor JSON-RPC 2.0 sobre `stdio` (`nokymac mcp`) exponiendo `nokyma_check`, `nokyma_inspect`, `nokyma_run` (con cuotas por defecto) y `nokyma_disasm`.
+### Servidor MCP Nativo (`src/mcp/`) y Generador de API Docs (`src/docgen/`)
+- `mcp/introspect.rs`: genera el Manifiesto AI-First (`capabilities_required`, `capabilities_minted`, `pure_computation`, `interfaces`, `types`, `functions`) eliminando cuerpos y comentarios para ahorrar tokens y neutralizar *prompt-injection*.
+- `mcp/server.rs`: servidor JSON-RPC 2.0 sobre `stdio` (`nokymac mcp`) exponiendo `nokyma_check`, `nokyma_inspect`, `nokyma_run` y `nokyma_disasm`.
+- `docgen/` (`stdlib_doc.rs`, `openapi.rs`, `html.rs`, `mod.rs`): subcomando `nokymac doc` que autodescubre endpoints REST desde el AST para emitir **OpenAPI 3.1.0**, referencias Markdown y el portal interactivo HTML publicado vía GitHub Actions en GitHub Pages.

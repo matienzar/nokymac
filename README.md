@@ -84,42 +84,65 @@ flowchart LR
 
 ---
 
-## 📚 Documentación Dual: Human-Ready & AI-Ready
+## 📚 Documentación Dual y Portal de API Autogenerado
+
+### 📖 Referencia de API y OpenAPI 3.1 ([`docs/api/`](docs/api/)) — *Autogenerado por `nokymac doc` + GitHub Pages*
+- [**Portal Interactivo HTML (`docs/api/index.html`)**](docs/api/index.html) — Buscador instantáneo de primitivas nativas, contratos `.nk` y rutas REST (desplegado automáticamente en GitHub Pages vía [`.github/workflows/ci_and_apidocs.yml`](.github/workflows/ci_and_apidocs.yml)).
+- [**Especificación OpenAPI 3.1 (`docs/api/openapi.json`)**](docs/api/openapi.json) — Extraída estáticamente del AST de [`demo/pet_shop/handlers.nk`](demo/pet_shop/handlers.nk) sin decoradores ni magia.
+- [**Referencia Completa Stdlib (`docs/api/stdlib_reference.md`)**](docs/api/stdlib_reference.md) — Las 113 primitivas, capacidades (`FsCap`, `NetCap`, `EnvCap`, `PgCap`, `MongoCap`) y tipos lineales (`unique PgTx`, `KvTx`, `HttpReply`, `QueueMsg`, `Matrix`).
+- [**Manifiestos de Módulos (`docs/api/modules_reference.md`)**](docs/api/modules_reference.md) — Interfaces Liskov, tipos refinados y perfiles de capacidades auditados.
 
 ### 👤 Para Humanos ([`docs/human_ready/`](docs/human_ready/))
 - [**Filosofía AI-First**](docs/human_ready/philosophy.md) — Por qué superar la autoridad ambiental, la magia implícita y los lifetimes manuales.
 - [**Tutorial Rápido (Quickstart)**](docs/human_ready/tutorial.md) — Recorrido práctico desde contratos e interfaces hasta concurrencia, matrices y MCP.
 - [**Manual de Referencia del Lenguaje (LRM)**](docs/human_ready/language_reference.md) — Especificación completa del lenguaje y catálogo de capacidades/stdlib de Fase 2.
-- [**Arquitectura del Compilador y Runtime**](docs/human_ready/architecture.md) — Pipeline completo y mapa modular de `src/frontend/`, `src/semantic/`, `src/ir/`, `src/runtime/`, `src/stdlib/` y `src/mcp/`.
+- [**Arquitectura del Compilador y Runtime**](docs/human_ready/architecture.md) — Pipeline completo y mapa modular de `src/frontend/`, `src/semantic/`, `src/ir/`, `src/runtime/`, `src/stdlib/`, `src/mcp/` y `src/docgen/`.
 - [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) — Hoja de ruta hacia la extracción multi-repo (Fase 3) y cómo colaborar.
 
 ### 🤖 Para Agentes de IA y LLMs ([`docs/ai_ready/`](docs/ai_ready/))
 Contexto de alta densidad y cero ruido pensado para consumo directo por agentes:
 - [**Índice de Entrada para Agentes (`docs/ai_ready/README.md`)**](docs/ai_ready/README.md) — Enrutamiento rápido de contexto e invariantes de ingeniería.
-- [**System Prompt y Catálogo Stdlib Completo**](docs/ai_ready/system_prompt.md) — Reglas sintácticas exactas, firmas de capacidades/matrices/protocolos y corrección de errores típicos.
+- [**System Prompt y Catálogo Stdlib Completo**](docs/ai_ready/system_prompt.md) — Reglas sintácticas exactas, firmas PostgreSQL/MongoDB/HTTP/Matrices y corrección de errores típicos.
 - [**Gramática Formal EBNF**](docs/ai_ready/grammar.ebnf) — Gramática LL(1) 1:1 con el parser actual (incluyendo `interface` e `impl`).
-- [**Reglas de Memoria Perceus, Capacidades y Concurrencia**](docs/ai_ready/memory_rules.md) — Semántica formal de `Drop` transaccional (`KvTx`, `HttpReply`, `QueueMsg`) e in-place `Matrix`.
-- [**Contrato CLI, `inspect` y Servidor MCP**](docs/ai_ready/diagnostics_and_cli.md) — Esquemas JSON de `check --json`, `inspect --json` y herramientas JSON-RPC 2.0 de `nokymac mcp`.
+- [**Reglas de Memoria Perceus, Capacidades y Concurrencia**](docs/ai_ready/memory_rules.md) — Semántica formal de `Drop` transaccional (`PgTx`, `KvTx`, `HttpReply`, `QueueMsg`) e in-place `Matrix`.
+- [**Contrato CLI, `inspect`, `doc` y Servidor MCP**](docs/ai_ready/diagnostics_and_cli.md) — Esquemas JSON de `check --json`, `inspect --json`, `doc` y herramientas JSON-RPC 2.0 de `nokymac mcp`.
 
 ---
 
-## 🚀 Uso Rápido del CLI y Servidor MCP
+## 🐳 Entorno Docker Full-Stack: PetShop CRUD (PostgreSQL 16 + Outbox + MongoDB 7 CQRS)
+
+El repositorio incluye un [`Dockerfile`](Dockerfile) *multi-stage* sin privilegios (`non-root`) y [`docker-compose.yml`](docker-compose.yml) listos para levantar el microservicio completo [`demo/pet_shop/`](demo/pet_shop/README.md):
+
+```bash
+# Levantar PostgreSQL 16 (Write + Outbox), MongoDB 7 (CQRS Read) y PetShop REST API en :8080
+docker compose up -d --build
+
+# Crear mascota (INSERT en PostgreSQL + outbox_events dentro de unique PgTx -> Relay idempotente a MongoDB)
+curl -X POST http://127.0.0.1:8080/pets \
+  -H "X-Nokyma-Token: nokyma-petshop-hmac-secret-2026" \
+  -d '{"id":"pet-01","name":"Luna","category":"cat","price":120.5,"status":"available"}'
+
+# Leer desde la proyección CQRS en MongoDB 7
+curl http://127.0.0.1:8080/pets/pet-01
+```
+
+## 🚀 Uso Rápido del CLI, Generador de API Docs y Servidor MCP
 
 **Único requisito:** Rust (`cargo`) — **cero dependencias opacas** (solo `logos` y `serde` en `Cargo.toml`).
 
 ```bash
-# 1. Ejecutar toda la batería modular de pruebas (85 tests de integración en 12 suites)
+# 1. Ejecutar toda la batería modular de pruebas (92 tests de integración en 14 suites)
 cargo test
 
-# 2. Extraer el Manifiesto AI-First de un módulo (interfaces, contratos y capacidades, 0 ruido)
-cargo run -- inspect demo/mcp_agent_contracts/main.nk
-cargo run -- inspect --json demo/multi_agent_mesh/main.nk
+# 2. Autogenerar Portal HTML, OpenAPI 3.1 JSON y Referencia Markdown de API
+cargo run -- doc --out docs/api demo
 
-# 3. Validar estáticamente (humano o JSON)
-cargo run -- check --json demo/transactional_pet_shop/main.nk
+# 3. Extraer el Manifiesto AI-First de un módulo (interfaces, contratos y capacidades, 0 ruido)
+cargo run -- inspect demo/pet_shop/domain.nk
+cargo run -- inspect --json demo/pet_shop/server.nk
 
-# 4. Ejecutar con presupuesto determinista de seguridad (CPU steps + cuota de memoria)
-cargo run -- run --max-steps 50000 --max-alloc 16384 demo/multi_agent_mesh/main.nk
+# 4. Ejecutar verificación E2E contra PostgreSQL 16 + MongoDB 7 reales
+cargo run -- run demo/pet_shop/e2e_verify.nk
 
 # 5. Iniciar el servidor oficial Model Context Protocol (MCP) JSON-RPC 2.0 sobre stdio
 cargo run -- mcp
@@ -138,12 +161,13 @@ cargo run -- mcp
 | [`interfaces_and_contracts/main.nk`](demo/interfaces_and_contracts/main.nk) | `interface` / `impl`, `Self`, herencia Liskov de contratos | `cargo run -- run demo/interfaces_and_contracts/main.nk` |
 | [`secure_agents/main.nk`](demo/secure_agents/main.nk) | Sobres `HMAC-SHA256` bloqueando ataques MITM y *replay* entre agentes | `cargo run -- run demo/secure_agents/main.nk` |
 | [`matrix_compute/main.nk`](demo/matrix_compute/main.nk) | Álgebra `Matrix` 2D contigua, Perceus *in-place* e inferencia paralela | `cargo run -- run demo/matrix_compute/main.nk` |
-| [`transactional_pet_shop/main.nk`](demo/transactional_pet_shop/main.nk) | Caso Pet Shop real: JSON canónico + `KvTx` con `ROLLBACK` automático en `Drop` | `cargo run -- run demo/transactional_pet_shop/main.nk` |
+| [`transactional_pet_shop/main.nk`](demo/transactional_pet_shop/main.nk) | Transacciones lineales en memoria (`KvTx`) con `ROLLBACK` automático en `Drop` | `cargo run -- run demo/transactional_pet_shop/main.nk` |
 | [`multi_agent_mesh/main.nk`](demo/multi_agent_mesh/main.nk) | Microservicio HTTP/1.1 real + Cola transaccional + `KvStore` | `cargo run -- run demo/multi_agent_mesh/main.nk` |
 | [`mcp_agent_contracts/main.nk`](demo/mcp_agent_contracts/main.nk) | Herramienta pura lista para `nokymac inspect` y `nokymac mcp` | `cargo run -- inspect demo/mcp_agent_contracts/main.nk` |
+| **[`pet_shop/`](demo/pet_shop/README.md)** | **CRUD REST Full-Stack: PostgreSQL (`unique PgTx` + Outbox) + MongoDB CQRS + Docker** | `cargo run -- run demo/pet_shop/e2e_verify.nk` |
 
 ---
 
 ## 🤝 Buscamos Apoyos y Colaboradores
 
-Nokyma demuestra con código real y 85 tests de extremo a extremo que otro paradigma de programación para la era de los agentes IA es posible. Consulta [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) o conecta directamente tu agente IA a `nokymac mcp` y [`docs/ai_ready/README.md`](docs/ai_ready/README.md).
+Nokyma demuestra con código real, bases de datos en producción (PostgreSQL + MongoDB) y 92 tests de extremo a extremo que otro paradigma de programación para la era de los agentes IA es posible. Consulta [**Plan Estratégico y Guía de Contribución**](docs/human_ready/roadmap_and_contributing.md) o conecta directamente tu agente IA a `nokymac mcp` y [`docs/ai_ready/README.md`](docs/ai_ready/README.md).

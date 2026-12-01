@@ -1,0 +1,292 @@
+# Contratos de Módulos Nokyma (`.nk`) y API REST Autodescubierta
+
+> Generado automáticamente por `nokymac doc` a partir del AST verificado.
+
+## 1. Superficie HTTP/1.1 REST (PetShop CQRS + Outbox)
+
+| Método | Ruta | Seguridad | Códigos HTTP | Handler |
+| :--- | :--- | :--- | :--- | :--- |
+| **`GET`** | `/health` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`GET`** | `/pets` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`GET`** | `/pets/{id}` | Público (Lectura CQRS / Health) | `200`, `400`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`POST`** | `/outbox/flush` | `X-Nokyma-Token` (HMAC) | `200`, `401` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`POST`** | `/pets` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`PUT`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`DELETE`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+
+## 2. Manifiestos AI-First por Módulo
+
+### `demo/concurrent_pipeline.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/concurrent_pipeline.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt ResultadoTrabajo = Exito(Int) | Error(String)
+fn calcular_carga(id: Int) -> Int
+  requires id >= 0
+  ensures result > 0
+task trabajador(id: Int, salida: Channel[ResultadoTrabajo]) -> Unit
+fn main() -> Int
+```
+
+### `demo/hello_world.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/hello_world.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+fn calcular_factor(base: Int, umbral: Int) -> Int
+  requires base > 0
+  ensures result > 0
+fn main(data: unique Tensor) -> unique Tensor
+  requires data.length > 0
+  ensures result.length > 0
+```
+
+### `demo/interfaces_and_contracts/main.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/interfaces_and_contracts/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type MontoPositivo = Int where value > 0
+adt ResultadoPago = Aprobado(String) | Rechazado(String)
+struct PasarelaLocal = { comercio: String, tarifa: Int }
+struct PasarelaCripto = { red: String }
+interface PasarelaPago {
+  fn cobrar(self: borrow Self, orden_id: String, monto: MontoPositivo) -> ResultadoPago
+    requires orden_id.length > 0
+  fn comision_fija(self: borrow Self) -> Int
+    ensures result >= 0
+}
+impl PasarelaPago for PasarelaLocal [cobrar, comision_fija]
+impl PasarelaPago for PasarelaCripto [cobrar, comision_fija]
+fn extraer_recibo(r: ResultadoPago) -> String
+fn main() -> String
+```
+
+### `demo/linearity_and_refinements.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/linearity_and_refinements.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type PositiveInt = Int where value > 0
+type Porcentaje = Float where value >= 0 and value <= 100
+fn inspeccionar_tensor(data: borrow Tensor) -> Int
+fn escalar_cantidad(cantidad: PositiveInt, factor: PositiveInt) -> PositiveInt
+fn main(data: unique Tensor) -> unique Tensor
+  requires data.length > 0
+  ensures result.length > 0
+```
+
+### `demo/loop_and_contracts.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/loop_and_contracts.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct Resumen = { etiqueta: String, puntuacion: Float }
+fn clasificar_lote(total: Int) -> String
+  requires total >= 0
+  ensures result.length > 0
+fn sumar_filtrados(limite: Int) -> Int
+  requires limite > 0
+  ensures result > 0
+fn main() -> Resumen
+```
+
+### `demo/matrix_compute/main.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/matrix_compute/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct CapaDensa = { pesos: Matrix, sesgo: Matrix }
+interface CapaInferencia {
+  fn inferir(self: borrow Self, entrada: Matrix) -> unique Matrix
+}
+impl CapaInferencia for CapaDensa [inferir]
+task ejecutar_inferencia(canal: Channel[Float], lote: unique Matrix, pesos: unique Matrix, sesgo: unique Matrix) -> Unit
+fn main() -> String
+```
+
+### `demo/mcp_agent_contracts/main.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/mcp_agent_contracts/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type NivelConfianza = Float where value >= 0 and value <= 1
+struct DetectorAnomalias = { id_modelo: String, escala: Float }
+interface HerramientaAgente {
+  fn nombre_herramienta(self: borrow Self) -> String
+    ensures result.length > 0
+  fn puntuar_riesgo(self: borrow Self, caracteristicas: Matrix, pesos: Matrix) -> NivelConfianza
+    requires caracteristicas.length > 0
+}
+impl HerramientaAgente for DetectorAnomalias [nombre_herramienta, puntuar_riesgo]
+fn main() -> String
+```
+
+### `demo/modular_app/main.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/modular_app/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+fn main() -> String
+```
+
+### `demo/modular_app/math_utils.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/modular_app/math_utils.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type EscalaPositiva = Int where value > 0
+adt ReporteLote = Exito(Int) | Vacio
+fn calcular_media(valores: List[Int]) -> Float
+  requires valores.length > 0
+task procesar_lote(canal: Channel[ReporteLote], escala: unique EscalaPositiva, base: Int) -> Unit
+```
+
+### `demo/multi_agent_mesh/main.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `HttpListener, KvStore, QueueCap`
+- **Capacidades instanciadas:** `KvStore, NetCap, QueueCap`
+
+```nokyma
+# Nokyma AI Contract Header: demo/multi_agent_mesh/main.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, KvStore, QueueCap], minted=[KvStore, NetCap, QueueCap])
+task gateway_rest(srv: HttpListener, cola: QueueCap, secreto: String) -> Unit
+fn consumir_cola_en_db(cola: QueueCap, store: KvStore) -> String
+fn main() -> String
+```
+
+### `demo/pet_shop/create_pet.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `PgCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/create_pet.nk
+security_profile: CAPABILITY_GATED (required=[PgCap], minted=[])
+struct RepoPostgresOutbox = { pg: PgCap }
+impl CommandStorePets for RepoPostgresOutbox [registrar_mascota, actualizar_mascota, eliminar_mascota]
+fn init_pg_schema(pg: PgCap) -> Bool
+```
+
+### `demo/pet_shop/domain.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/domain.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+type PrecioMascota = Float where value > 0
+type NombreMascota = String where value.length > 0
+struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
+adt CmdResult = CmdOk(Int, String) | CmdErr(Int, String)
+interface CommandStorePets {
+  fn registrar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+    requires id.length > 0
+  fn actualizar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+    requires id.length > 0
+  fn eliminar_mascota(self: borrow Self, id: String) -> CmdResult
+    requires id.length > 0
+}
+interface QueryViewPets {
+  fn obtener_por_id(self: borrow Self, id: String) -> String
+    requires id.length > 0
+  fn listar_catalogo(self: borrow Self) -> String
+}
+fn validar_precio_dominio(p: PrecioMascota) -> Float
+  ensures result > 0
+fn validar_nombre_dominio(n: NombreMascota) -> String
+  ensures result.length > 0
+fn serializar_mascota_vista(m: Mascota) -> String
+```
+
+### `demo/pet_shop/e2e_verify.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `HttpListener, MongoCap, PgCap`
+- **Capacidades instanciadas:** `EnvCap, MongoCap, NetCap, PgCap`
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/e2e_verify.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, MongoCap, PgCap], minted=[EnvCap, MongoCap, NetCap, PgCap])
+task loop_servidor_e2e(srv: HttpListener, pg: PgCap, mongo: MongoCap, secreto: String) -> Unit
+fn extraer_http(res: HttpResult) -> String
+fn main() -> String
+```
+
+### `demo/pet_shop/handlers.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `HttpListener, HttpReply, MongoCap, PgCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/handlers.nk
+security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Bool
+fn extraer_id_ruta_pets(ruta: String) -> String
+fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
+```
+
+### `demo/pet_shop/outbox_relay.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `MongoCap, PgCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/outbox_relay.nk
+security_profile: CAPABILITY_GATED (required=[MongoCap, PgCap], minted=[])
+struct VistaMongoPets = { mongo: MongoCap }
+impl QueryViewPets for VistaMongoPets [obtener_por_id, listar_catalogo]
+fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
+  ensures result >= 0
+```
+
+### `demo/pet_shop/server.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `ninguna`
+- **Capacidades instanciadas:** `EnvCap, MongoCap, NetCap, PgCap`
+
+```nokyma
+# Nokyma AI Contract Header: demo/pet_shop/server.nk
+security_profile: CAPABILITY_GATED (required=[], minted=[EnvCap, MongoCap, NetCap, PgCap])
+fn main() -> String
+```
+
+### `demo/result_and_lists.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/result_and_lists.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt Resultado = Ok(Int) | Err(String)
+fn division_segura(a: Int, b: Int) -> Resultado
+fn extraer_o_cero(r: Resultado) -> Int
+  ensures result >= 0
+fn main() -> Int
+```
+
+### `demo/secure_agents/main.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `ninguna`
+- **Capacidades instanciadas:** `NetCap`
+
+```nokyma
+# Nokyma AI Contract Header: demo/secure_agents/main.nk
+security_profile: CAPABILITY_GATED (required=[], minted=[NetCap])
+task agente_planificador(bus: Channel[String], secreto: String) -> Unit
+task agente_intruso_mitm(bus: Channel[String], paquete_interceptado: String) -> Unit
+fn main() -> String
+```
+
+### `demo/transactional_pet_shop/main.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `KvStore`
+- **Capacidades instanciadas:** `KvStore`
+
+```nokyma
+# Nokyma AI Contract Header: demo/transactional_pet_shop/main.nk
+security_profile: CAPABILITY_GATED (required=[KvStore], minted=[KvStore])
+type PrecioValido = Float where value > 0
+struct Mascota = { id: String, nombre: String, categoria: String, precio: PrecioValido }
+adt RespuestaApi = Creado(String) | NoAutorizado(String) | DatosInvalidos(String)
+fn handle_create_pet(store: KvStore, secreto: String, sobre_firmado: String, min_seq: Int) -> RespuestaApi
+fn describir(r: RespuestaApi) -> String
+fn main() -> String
+```
+

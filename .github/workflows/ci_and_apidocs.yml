@@ -1,0 +1,110 @@
+name: CI, E2E CQRS (PG + Mongo) & API Docs
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-and-ci-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build-apidocs:
+    name: Compiler Tests, Live PG+Mongo CQRS & API Docs
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nokyma
+          POSTGRES_PASSWORD: nokyma_secret_pg_password
+          POSTGRES_DB: petshop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U nokyma -d petshop"
+          --health-interval=3s
+          --health-timeout=3s
+          --health-retries=15
+
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval=3s
+          --health-timeout=3s
+          --health-retries=15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run full test suite (Unit + Live PostgreSQL 16 + MongoDB 7 + Outbox CQRS)
+        env:
+          REQUIRE_DB_TESTS: "1"
+          PG_ENDPOINT: "127.0.0.1:5432"
+          MONGO_ENDPOINT: "127.0.0.1:27017"
+        run: cargo test --locked
+
+      - name: Run PetShop CQRS End-to-End verification program
+        env:
+          PG_ENDPOINT: "127.0.0.1:5432"
+          MONGO_ENDPOINT: "127.0.0.1:27017"
+        run: cargo run --locked -- run demo/pet_shop/e2e_verify.nk
+
+      - name: Verify docs/api is deterministic and up-to-date
+        run: |
+          cargo run --locked -- doc --out docs/api demo
+          git diff --exit-code docs/api
+
+      - name: Assemble GitHub Pages API Portal + Compiler Rustdoc
+        run: |
+          mkdir -p target/pages
+          cargo run --locked -- doc --out target/pages demo
+          cargo doc --no-deps --locked
+          cp -r target/doc target/pages/rustdoc
+          touch target/pages/.nojekyll
+
+      - name: Upload API Docs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokyma-api-docs
+          path: target/pages
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/pages
+
+  deploy-pages:
+    name: Publish API Docs to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify-and-build-apidocs
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
