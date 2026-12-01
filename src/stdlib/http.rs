@@ -301,10 +301,14 @@ pub fn try_call_http(
             let reason = match status {
                 200 => "OK",
                 201 => "Created",
+                204 => "No Content",
                 400 => "Bad Request",
                 401 => "Unauthorized",
                 403 => "Forbidden",
                 404 => "Not Found",
+                409 => "Conflict",
+                422 => "Unprocessable Entity",
+                500 => "Internal Server Error",
                 _ => "Response",
             };
             let wire = format!(
@@ -349,6 +353,68 @@ pub fn try_call_http(
                     limits,
                 )),
                 _ => Err("http_post_json espera (NetCap, String, String, String)".into()),
+            }
+        }),
+        "http_put_json" => Some({
+            let cap = match borrow_net(args.first(), "http_put_json") {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            match (args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::String(url)),
+                    Some(Value::String(json_body)),
+                    Some(Value::String(token)),
+                ) => Ok(send_http_request(
+                    cap,
+                    "PUT",
+                    url,
+                    Some(json_body),
+                    Some(token),
+                    limits,
+                )),
+                _ => Err("http_put_json espera (NetCap, String, String, String)".into()),
+            }
+        }),
+        "http_delete" => Some({
+            let cap = match borrow_net(args.first(), "http_delete") {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            match (args.get(1), args.get(2)) {
+                (Some(Value::String(url)), Some(Value::String(token))) => {
+                    Ok(send_http_request(cap, "DELETE", url, None, Some(token), limits))
+                }
+                _ => Err("http_delete espera (NetCap, String, String)".into()),
+            }
+        }),
+        "http_request" => Some({
+            let cap = match borrow_net(args.first(), "http_request") {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            match (args.get(1), args.get(2), args.get(3), args.get(4)) {
+                (
+                    Some(Value::String(method)),
+                    Some(Value::String(url)),
+                    Some(Value::String(body)),
+                    Some(Value::String(token)),
+                ) => {
+                    let body_opt = if body.is_empty() {
+                        None
+                    } else {
+                        Some(body.as_str())
+                    };
+                    Ok(send_http_request(
+                        cap,
+                        method,
+                        url,
+                        body_opt,
+                        Some(token),
+                        limits,
+                    ))
+                }
+                _ => Err("http_request espera (NetCap, String, String, String, String)".into()),
             }
         }),
         _ => None,

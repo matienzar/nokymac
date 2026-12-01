@@ -111,11 +111,19 @@ impl NetCapData {
     }
 }
 
+/// Capacidad de entorno sin autoridad ambiental (`EnvCap`).
+/// Solo permite leer las variables de entorno listadas explícitamente (anti-exfiltración de secretos).
+#[derive(Clone)]
+pub struct EnvCapData {
+    pub allowed_keys: HashSet<String>,
+}
+
 /// Contenedor extensible de capacidades y recursos nativos compartidos de forma segura entre hilos.
 #[derive(Clone)]
 pub enum NativeHandle {
     FsCap(Arc<FsCapData>),
     NetCap(Arc<NetCapData>),
+    EnvCap(Arc<EnvCapData>),
     Matrix(super::tensor::MatrixData),
     KvStore(super::kv_tx::KvStoreHandle),
     KvTx(super::kv_tx::KvTxHandle),
@@ -125,6 +133,9 @@ pub enum NativeHandle {
     QueueMsg(super::queue::QueueMsgHandle),
     SftpCap(Arc<super::protocols::SftpCapData>),
     EmailCap(super::protocols::EmailCapHandle),
+    PgCap(Arc<super::postgres::PgCapData>),
+    PgTx(super::postgres::PgTxHandle),
+    MongoCap(Arc<super::mongodb::MongoCapData>),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -139,6 +150,7 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::NetCap(c) => {
                 write!(f, "NetCap({} endpoints)", c.allowed_endpoints.len())
             }
+            NativeHandle::EnvCap(c) => write!(f, "EnvCap({} keys)", c.allowed_keys.len()),
             NativeHandle::Matrix(m) => write!(f, "Matrix({}x{})", m.rows, m.cols),
             NativeHandle::KvStore(_) => write!(f, "KvStore(<open>)"),
             NativeHandle::KvTx(_) => write!(f, "KvTx(<active>)"),
@@ -148,6 +160,9 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::QueueMsg(_) => write!(f, "QueueMsg(<leased>)"),
             NativeHandle::SftpCap(s) => write!(f, "SftpCap({})", s.endpoint),
             NativeHandle::EmailCap(e) => write!(f, "EmailCap({})", e.0.smtp_endpoint),
+            NativeHandle::PgCap(p) => write!(f, "PgCap({}/{})", p.endpoint, p.database),
+            NativeHandle::PgTx(_) => write!(f, "PgTx(<active>)"),
+            NativeHandle::MongoCap(m) => write!(f, "MongoCap({}/{})", m.endpoint, m.database),
         }
     }
 }
@@ -255,6 +270,48 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                 Ok(Value::Bool(cap.allows(ep)))
             }
             _ => Err("net_allows espera (NetCap, String)".into()),
+        }),
+        "env_sandbox" => Some(match args.first() {
+            Some(Value::List(items)) => {
+                let mut keys = HashSet::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Value::String(k) if !k.trim().is_empty() => {
+                            keys.insert(k.trim().to_string());
+                        }
+                        _ => {
+                            return Some(Err(
+                                "env_sandbox: cada nombre de variable debe ser un String no vacío"
+                                    .into(),
+                            ))
+                        }
+                    }
+                }
+                Ok(Value::Handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
+                    allowed_keys: keys,
+                }))))
+            }
+            _ => Err("env_sandbox espera (List[String])".into()),
+        }),
+        "env_get_or" => Some(match (args.first(), args.get(1), args.get(2)) {
+            (
+                Some(Value::Handle(NativeHandle::EnvCap(cap))),
+                Some(Value::String(key)),
+                Some(Value::String(fallback)),
+            ) => {
+                if !cap.allowed_keys.contains(key) {
+                    return Some(Err(format!(
+                        "Violación EnvCap: lectura de variable de entorno '{}' no autorizada",
+                        key
+                    )));
+                }
+                let val = std::env::var(key)
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| fallback.clone());
+                Ok(Value::String(val))
+            }
+            _ => Err("env_get_or espera (EnvCap, String, String)".into()),
         }),
         _ => None,
     }

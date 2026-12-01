@@ -354,6 +354,32 @@ pub fn try_call_json(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             },
             _ => Err("json_get_bool espera (String, String)".into()),
         }),
+        "json_array_len" => Some(match args.first() {
+            Some(Value::String(raw)) => match parse_json_str(raw) {
+                Ok(JsonVal::Arr(items)) => Ok(Value::Int(items.len() as i64)),
+                Ok(_) => Err("json_array_len: se esperaba un array JSON '[...]'".into()),
+                Err(e) => Err(e),
+            },
+            _ => Err("json_array_len espera (String)".into()),
+        }),
+        "json_array_get" => Some(match (args.first(), args.get(1)) {
+            (Some(Value::String(raw)), Some(Value::Int(idx))) => match parse_json_str(raw) {
+                Ok(JsonVal::Arr(items)) => {
+                    if *idx < 0 || (*idx as usize) >= items.len() {
+                        Err(format!(
+                            "json_array_get: índice {} fuera de rango (len={})",
+                            idx,
+                            items.len()
+                        ))
+                    } else {
+                        Ok(Value::String(items[*idx as usize].to_canonical_string()))
+                    }
+                }
+                Ok(_) => Err("json_array_get: se esperaba un array JSON '[...]'".into()),
+                Err(e) => Err(e),
+            },
+            _ => Err("json_array_get espera (String, Int)".into()),
+        }),
         _ => None,
     }
 }

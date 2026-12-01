@@ -1,0 +1,51 @@
+// Punto de Entrada de Producción del Microservicio PetShop CQRS (Docker / Kubernetes Ready)
+// Confinado mediante capacidades explícitas: `EnvCap`, `NetCap`, `PgCap` y `MongoCap`.
+
+import "handlers.nk"
+
+fn main() -> String {
+    let env = env_sandbox([
+        "PG_ENDPOINT",
+        "PG_USER",
+        "PG_PASS",
+        "PG_DB",
+        "MONGO_ENDPOINT",
+        "MONGO_DB",
+        "BIND_ADDR",
+        "API_SECRET",
+        "AUTO_RELAY_OUTBOX"
+    ])
+
+    let pg_ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
+    let pg_user = env_get_or(env, "PG_USER", "nokyma")
+    let pg_pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
+    let pg_db = env_get_or(env, "PG_DB", "petshop")
+    let mongo_ep = env_get_or(env, "MONGO_ENDPOINT", "127.0.0.1:27017")
+    let mongo_db = env_get_or(env, "MONGO_DB", "petshop_cqrs")
+    let bind_addr = env_get_or(env, "BIND_ADDR", "0.0.0.0:8080")
+    let secreto = env_get_or(env, "API_SECRET", "nokyma-petshop-hmac-secret-2026")
+    let auto_relay = env_get_or(env, "AUTO_RELAY_OUTBOX", "true") == "true"
+
+    // Cero autoridad ambiental: NetCap autoriza únicamente los 3 sockets exactos del servicio
+    let net = net_sandbox([pg_ep, mongo_ep, bind_addr])
+    let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
+    let mongo = mongo_connect(net, mongo_ep, mongo_db)
+    let schema_ok = init_pg_schema(pg)
+
+    // Drenar cualquier evento pendiente en Outbox al iniciar tras una caída previa
+    let recuperados = procesar_outbox_batch(pg, mongo)
+
+    let repo_cmd = RepoPostgresOutbox { pg: pg }
+    let vista_qry = VistaMongoPets { mongo: mongo }
+    let srv = http_listen(net, bind_addr)
+    let addr_real = http_listener_addr(srv)
+
+    print("[PetShop CQRS] Escuchando en http://" + addr_real + " | PG=" + pg_ep + " | Mongo=" + mongo_ep + " | Recuperados=" + to_string(recuperados))
+
+    let mut activo = true
+    while activo {
+        activo = atender_peticion_rest(srv, repo_cmd, vista_qry, secreto, auto_relay)
+    }
+
+    return "PETSHOP_SERVER_STOPPED"
+}

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 const CAPABILITY_TYPES: &[&str] = &[
     "FsCap",
     "NetCap",
+    "EnvCap",
     "QueueCap",
     "QueueMsg",
     "SftpCap",
@@ -13,6 +14,9 @@ const CAPABILITY_TYPES: &[&str] = &[
     "KvTx",
     "HttpListener",
     "HttpReply",
+    "PgCap",
+    "PgTx",
+    "MongoCap",
 ];
 
 #[derive(Debug, Clone)]
@@ -255,6 +259,9 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
                     "net_sandbox" => {
                         minted.insert("NetCap".into());
                     }
+                    "env_sandbox" => {
+                        minted.insert("EnvCap".into());
+                    }
                     "kv_open" | "kv_load_snapshot" => {
                         minted.insert("KvStore".into());
                     }
@@ -266,6 +273,12 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
                     }
                     "email_sandbox" => {
                         minted.insert("EmailCap".into());
+                    }
+                    "pg_connect" => {
+                        minted.insert("PgCap".into());
+                    }
+                    "mongo_connect" => {
+                        minted.insert("MongoCap".into());
                     }
                     _ => {}
                 }

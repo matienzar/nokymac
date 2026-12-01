@@ -1,43 +1,131 @@
-// 1. Estructuras de datos puras (Sin comportamientos ocultos)
-struct CreatePetPayload { name: String, category: String, price: Float }
-struct PetEvent { id: String, type_name: String, data: String }
+// Lado de Escritura (Command Model) sobre PostgreSQL 16 + Patrón Transactional Outbox
+// Cada mutación escribe la tabla relacional `pets` y `outbox_events` en la MISMA `unique PgTx`.
+// Cualquier `return` temprano dispara `PERCEUS_DROP(tx)` -> `ROLLBACK` automático en PostgreSQL.
 
-// 2. El Caso de Uso (Un tubo vertical de arriba a abajo)
-// Recibimos la request y la conexión a BD como propiedades exclusivas (unique).
-fn handle_create_pet(unique req: HttpRequest, unique db: DbConnection) -> HttpResponse
-    requires req.headers.contains("Authorization")
-{
-    // A. Autenticación Explícita (Cero middlewares mágicos)
-    let token = req.headers.get("Authorization")
-    let user_result = token |> verify_jwt 
-    
-    if user_result.is_error() {
-        return HttpResponse::unauthorized()
+import "domain.nk"
+
+struct RepoPostgresOutbox {
+    pg: PgCap
+}
+
+fn init_pg_schema(pg: PgCap) -> Bool {
+    let sql_pets = "CREATE TABLE IF NOT EXISTS pets (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, price DOUBLE PRECISION NOT NULL, status TEXT NOT NULL)"
+    let r1 = pg_exec(pg, sql_pets, [])
+    let sql_outbox = "CREATE TABLE IF NOT EXISTS outbox_events (id SERIAL PRIMARY KEY, event_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, payload_json TEXT NOT NULL, published BOOLEAN NOT NULL DEFAULT FALSE)"
+    let r2 = pg_exec(pg, sql_outbox, [])
+    return (r1 >= 0) and (r2 >= 0)
+}
+
+impl CommandStorePets for RepoPostgresOutbox {
+    fn registrar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult {
+        let tx = pg_begin(self.pg)
+
+        if not json_valid(body_json) {
+            return CmdResult::CmdErr(400, "{\"error\":\"invalid_json\"}")
+        }
+        if (not json_has_key(body_json, "name")) or (not json_has_key(body_json, "category")) or (not json_has_key(body_json, "price")) {
+            return CmdResult::CmdErr(400, "{\"error\":\"missing_required_fields\"}")
+        }
+
+        let name = json_get_str(body_json, "name")
+        let category = json_get_str(body_json, "category")
+        let price = json_get_float(body_json, "price")
+        let status = if json_has_key(body_json, "status") {
+            json_get_str(body_json, "status")
+        } else {
+            "available"
+        }
+
+        // Escribimos en PostgreSQL dentro de la transacción lineal unique PgTx
+        let sql_insert = "INSERT INTO pets (id, name, category, price, status) VALUES ($1, $2, $3, CAST($4 AS DOUBLE PRECISION), $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price, status = EXCLUDED.status"
+        let tx = pg_tx_exec(tx, sql_insert, [id, name, category, to_string(price), status])
+
+        // Si las invariantes de dominio fallan, salimos temprano SIN llamar a pg_rollback:
+        // Perceus inyecta Drop(tx) y revierte en PostgreSQL tanto la fila como la transacción.
+        if (name.length == 0) or (price <= 0.0) {
+            return CmdResult::CmdErr(400, "{\"error\":\"invalid_domain_price_or_name_rolled_back\"}")
+        }
+
+        let nombre_ok = validar_nombre_dominio(name)
+        let precio_ok = validar_precio_dominio(price)
+        let entidad = Mascota {
+            id: id,
+            name: nombre_ok,
+            category: category,
+            price: precio_ok,
+            status: status
+        }
+        let payload = serializar_mascota_vista(entidad)
+
+        // Registro atómico en Transactional Outbox dentro de la misma unique PgTx
+        let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
+        let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
+
+        let ok = pg_commit(tx)
+        return CmdResult::CmdOk(201, payload)
     }
 
-    // B. Parseo y Validación
-    let payload = req.body |> parse_json::<CreatePetPayload>
-    let pet_id = generate_uuid()
+    fn actualizar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult {
+        let tx = pg_begin(self.pg)
 
-    // C. Transacciones como Tipos Lineales (La magia de Perceus)
-    // 'tx' es una variable unique. Si el bloque termina y no hemos hecho 'commit',
-    // el compilador inyectará un 'Drop(tx)', y la VM ejecutará un ROLLBACK automático. Cero fugas.
-    let tx = db |> begin_transaction
-    
-    // D. Escritura CQRS (Modelo de comandos puro hacia PostgreSQL)
-    let sql = "INSERT INTO pets (id, name, category, price) VALUES ($1, $2, $3, $4)"
-    let tx_after_insert = tx |> execute_query(sql, [pet_id, payload.name, payload.category, payload.price])
+        if not json_valid(body_json) {
+            return CmdResult::CmdErr(400, "{\"error\":\"invalid_json\"}")
+        }
+        if (not json_has_key(body_json, "name")) or (not json_has_key(body_json, "category")) or (not json_has_key(body_json, "price")) {
+            return CmdResult::CmdErr(400, "{\"error\":\"missing_required_fields\"}")
+        }
 
-    // E. Publicación del Evento (Concurrencia Share-Nothing)
-    // Creamos el evento y lo lanzamos a otro hilo. 
-    // Al usar 'spawn event', el hilo hijo se roba la propiedad de 'event'. 
-    // El hilo padre ya no puede tocarlo. Concurrencia 100% segura sin Mutex.
-    let event = PetEvent { id: pet_id, type_name: "PetCreated", data: payload.to_string() }
-    spawn event |> publish_to_kafka 
+        let existe_json = pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", [id])
+        if json_array_len(existe_json) == 0 {
+            return CmdResult::CmdErr(404, "{\"error\":\"pet_not_found\"}")
+        }
 
-    // F. Commit explícito (Move destructivo)
-    // Esto consume 'tx_after_insert' definitivamente. 
-    tx_after_insert |> commit_transaction
+        let name = json_get_str(body_json, "name")
+        let category = json_get_str(body_json, "category")
+        let price = json_get_float(body_json, "price")
+        let status = if json_has_key(body_json, "status") {
+            json_get_str(body_json, "status")
+        } else {
+            "available"
+        }
 
-    return HttpResponse::created(pet_id)
+        if (name.length == 0) or (price <= 0.0) {
+            return CmdResult::CmdErr(400, "{\"error\":\"invalid_domain_price_or_name_rolled_back\"}")
+        }
+
+        let sql_upd = "UPDATE pets SET name = $2, category = $3, price = CAST($4 AS DOUBLE PRECISION), status = $5 WHERE id = $1"
+        let tx = pg_tx_exec(tx, sql_upd, [id, name, category, to_string(price), status])
+
+        let entidad = Mascota {
+            id: id,
+            name: validar_nombre_dominio(name),
+            category: category,
+            price: validar_precio_dominio(price),
+            status: status
+        }
+        let payload = serializar_mascota_vista(entidad)
+
+        let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
+        let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
+
+        let ok = pg_commit(tx)
+        return CmdResult::CmdOk(200, payload)
+    }
+
+    fn eliminar_mascota(borrow self: Self, id: String) -> CmdResult {
+        let tx = pg_begin(self.pg)
+
+        let existe_json = pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", [id])
+        if json_array_len(existe_json) == 0 {
+            return CmdResult::CmdErr(404, "{\"error\":\"pet_not_found\"}")
+        }
+
+        let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", [id])
+        let payload = "{\"deleted\":true,\"id\":\"" + id + "\"}"
+        let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
+        let tx = pg_tx_exec(tx, sql_outbox, ["PET_DELETED", id, payload])
+
+        let ok = pg_commit(tx)
+        return CmdResult::CmdOk(200, payload)
+    }
 }

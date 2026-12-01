@@ -1,0 +1,58 @@
+// Relay de Transactional Outbox (PostgreSQL -> MongoDB) y Modelo de Lectura CQRS (MongoDB 7)
+// Garantiza entrega idempotente (at-least-once con upsert por `_id`) hacia `pets_view`.
+
+import "domain.nk"
+
+struct VistaMongoPets {
+    mongo: MongoCap
+}
+
+impl QueryViewPets for VistaMongoPets {
+    fn obtener_por_id(borrow self: Self, id: String) -> String {
+        return mongo_find_one(self.mongo, "pets_view", id)
+    }
+
+    fn listar_catalogo(borrow self: Self) -> String {
+        return mongo_find_all(self.mongo, "pets_view", "{}")
+    }
+}
+
+fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
+    ensures result >= 0
+{
+    let sql_pendientes = "SELECT id, event_type, aggregate_id, payload_json FROM outbox_events WHERE published = FALSE ORDER BY id ASC LIMIT 50"
+    let filas_json = pg_query_json(pg, sql_pendientes, [])
+    let total = json_array_len(filas_json)
+
+    let mut idx = 0
+    let mut publicados = 0
+    while idx < total {
+        let evento = json_array_get(filas_json, idx)
+        let ev_id = json_get_int(evento, "id")
+        let ev_tipo = json_get_str(evento, "event_type")
+        let agg_id = json_get_str(evento, "aggregate_id")
+        let payload = json_get_str(evento, "payload_json")
+
+        let proyectado = if ev_tipo == "PET_UPSERTED" {
+            mongo_upsert_doc(mongo, "pets_view", agg_id, payload)
+        } else {
+            if ev_tipo == "PET_DELETED" {
+                let borrado = mongo_delete_one(mongo, "pets_view", agg_id)
+                true
+            } else {
+                false
+            }
+        }
+
+        if proyectado {
+            let marcados = pg_exec(pg, "UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)", [to_string(ev_id)])
+            if marcados > 0 {
+                publicados = publicados + 1
+            }
+        }
+
+        idx = idx + 1
+    }
+
+    return publicados
+}

@@ -1,0 +1,49 @@
+// Módulo de Dominio Puro PetShop CQRS (Cero capacidades de E/S -> PURE_COMPUTATION)
+// Define tipos refinados, entidades inmutables y contratos Liskov para Escritura (PG) y Lectura (Mongo).
+
+type PrecioMascota = Float where value > 0.0
+type NombreMascota = String where value.length > 0
+
+struct Mascota {
+    id: String,
+    name: String,
+    category: String,
+    price: Float,
+    status: String
+}
+
+type CmdResult = CmdOk(Int, String) | CmdErr(Int, String)
+
+interface CommandStorePets {
+    fn registrar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult
+        requires id.length > 0
+
+    fn actualizar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult
+        requires id.length > 0
+
+    fn eliminar_mascota(borrow self: Self, id: String) -> CmdResult
+        requires id.length > 0
+}
+
+interface QueryViewPets {
+    fn obtener_por_id(borrow self: Self, id: String) -> String
+        requires id.length > 0
+
+    fn listar_catalogo(borrow self: Self) -> String
+}
+
+fn validar_precio_dominio(p: PrecioMascota) -> Float
+    ensures result > 0.0
+{
+    return p
+}
+
+fn validar_nombre_dominio(n: NombreMascota) -> String
+    ensures result.length > 0
+{
+    return n
+}
+
+fn serializar_mascota_vista(m: Mascota) -> String {
+    return json_stringify(m)
+}

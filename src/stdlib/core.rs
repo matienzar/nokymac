@@ -101,8 +101,26 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                 Ok(Value::Tensor(t * i))
             } else {
                 Err("compute espera (Tensor, Int)".into())
-            },
+            }
         ),
+        "str_starts_with" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(prefix))) => {
+                Ok(Value::Bool(s.starts_with(prefix.as_str())))
+            }
+            _ => Err("str_starts_with espera (String, String)".into()),
+        }),
+        "str_slice" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+            (Some(Value::String(s)), Some(Value::Int(start)), Some(Value::Int(end))) => {
+                let chars: Vec<char> = s.chars().collect();
+                let st = (*start).max(0) as usize;
+                let en = (*end).max(0) as usize;
+                let st_clamped = st.min(chars.len());
+                let en_clamped = en.min(chars.len()).max(st_clamped);
+                let sub: String = chars[st_clamped..en_clamped].iter().collect();
+                Ok(Value::String(sub))
+            }
+            _ => Err("str_slice espera (String, Int, Int)".into()),
+        }),
         _ => None,
     }
 }

@@ -5,6 +5,8 @@ pub mod fs;
 pub mod http;
 pub mod json;
 pub mod kv_tx;
+pub mod mongodb;
+pub mod postgres;
 pub mod protocols;
 pub mod queue;
 pub mod security;
@@ -58,6 +60,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
     &[
         "FsCap",
         "NetCap",
+        "EnvCap",
         "Matrix",
         "KvStore",
         "KvTx",
@@ -67,6 +70,9 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "QueueMsg",
         "SftpCap",
         "EmailCap",
+        "PgCap",
+        "PgTx",
+        "MongoCap",
     ]
 }
 
@@ -165,7 +171,18 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("Tensor")],
             return_type: t_simple("Unit"),
         },
-        // Capacidades sin autoridad ambiental (Hito 2.2)
+        // Utilidades de Strings para enrutamiento REST (Hito 2.7)
+        StdlibSignature {
+            name: "str_starts_with",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_slice",
+            params: vec![t_simple("String"), t_simple("Int"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        // Capacidades sin autoridad ambiental (Hito 2.2 + EnvCap Hito 2.7)
         StdlibSignature {
             name: "fs_sandbox",
             params: vec![t_simple("String")],
@@ -200,6 +217,16 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             name: "net_allows",
             params: vec![t_borrow("NetCap"), t_simple("String")],
             return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "env_sandbox",
+            params: vec![t_list(t_simple("String"))],
+            return_type: t_simple("EnvCap"),
+        },
+        StdlibSignature {
+            name: "env_get_or",
+            params: vec![t_borrow("EnvCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
         },
         // Criptografía e integridad entre agentes (Hito 2.2)
         StdlibSignature {
@@ -359,7 +386,7 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("FsCap"), t_simple("String")],
             return_type: t_list(t_simple("String")),
         },
-        // JSON Canónico Determinista (Hito 2.4)
+        // JSON Canónico Determinista + Arrays (Hito 2.4 / 2.7)
         StdlibSignature {
             name: "json_valid",
             params: vec![t_simple("String")],
@@ -395,7 +422,17 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String"), t_simple("String")],
             return_type: t_simple("Bool"),
         },
-        // Transacciones Lineales con Rollback Automático en Drop (Hito 2.4)
+        StdlibSignature {
+            name: "json_array_len",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "json_array_get",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        // Transacciones Lineales KV en Memoria con Rollback Automático en Drop (Hito 2.4)
         StdlibSignature {
             name: "kv_open",
             params: vec![],
@@ -461,7 +498,7 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("FsCap"), t_simple("String")],
             return_type: t_simple("KvStore"),
         },
-        // HTTP/1.1 Cliente y Servidor sobre Sockets Reales con NetCap (Hito 2.5)
+        // HTTP/1.1 Cliente y Servidor REST completo sobre Sockets Reales con NetCap (Hito 2.5 / 2.7)
         StdlibSignature {
             name: "http_listen",
             params: vec![t_borrow("NetCap"), t_simple("String")],
@@ -491,6 +528,32 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             name: "http_post_json",
             params: vec![
                 t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("HttpResult"),
+        },
+        StdlibSignature {
+            name: "http_put_json",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("HttpResult"),
+        },
+        StdlibSignature {
+            name: "http_delete",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("HttpResult"),
+        },
+        StdlibSignature {
+            name: "http_request",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
                 t_simple("String"),
                 t_simple("String"),
                 t_simple("String"),
@@ -599,6 +662,100 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("EmailCap")],
             return_type: t_simple("Int"),
         },
+        // Driver Nativo PostgreSQL v3.0 + Transacciones Lineales unique PgTx (Hito 2.7)
+        StdlibSignature {
+            name: "pg_connect",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("PgCap"),
+        },
+        StdlibSignature {
+            name: "pg_exec",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "pg_query_json",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "pg_begin",
+            params: vec![t_borrow("PgCap")],
+            return_type: t_unique("PgTx"),
+        },
+        StdlibSignature {
+            name: "pg_tx_exec",
+            params: vec![
+                t_unique("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_unique("PgTx"),
+        },
+        StdlibSignature {
+            name: "pg_tx_query_json",
+            params: vec![
+                t_borrow("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "pg_commit",
+            params: vec![t_unique("PgTx")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "pg_rollback",
+            params: vec![t_unique("PgTx")],
+            return_type: t_simple("Bool"),
+        },
+        // Driver Nativo MongoDB OP_MSG + BSON para Proyección CQRS (Hito 2.7)
+        StdlibSignature {
+            name: "mongo_connect",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("MongoCap"),
+        },
+        StdlibSignature {
+            name: "mongo_upsert_doc",
+            params: vec![
+                t_borrow("MongoCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "mongo_find_one",
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "mongo_find_all",
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "mongo_delete_one",
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
     ]
 }
 
@@ -627,6 +784,18 @@ pub fn call_stdlib(
     }
     if let Some(res) = protocols::try_call_protocols(func_name, &eval_args, limits) {
         return res;
+    }
+    if func_name.starts_with("mongo_") {
+        if let Some(res) = mongodb::try_call_mongodb(func_name, &eval_args) {
+            return res;
+        }
+        return Err(format!("Función mongo desconocida: {}", func_name));
+    }
+    if func_name.starts_with("pg_") {
+        if let Some(res) = postgres::try_call_postgres(func_name, eval_args) {
+            return res;
+        }
+        return Err(format!("Función pg desconocida: {}", func_name));
     }
     if func_name.starts_with("http_") {
         if let Some(res) = http::try_call_http(func_name, eval_args, limits) {
