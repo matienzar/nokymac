@@ -28,14 +28,26 @@ impl TypeChecker {
                     } else {
                         inferred_type
                     };
-                    env.insert(
-                        name.clone(),
-                        VarBinding {
-                            ty: bound_type,
-                            mutable: *mutable,
-                            moved: false,
-                        },
-                    );
+                    if name == "_" {
+                        if Self::is_unique_type(&bound_type) {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de linealidad: no se puede descartar con 'let _ =' un recurso lineal 'unique' ({:?}). Consúmelo explícitamente.",
+                                    bound_type
+                                ),
+                                span: stmt.span.clone(),
+                            });
+                        }
+                    } else {
+                        env.insert(
+                            name.clone(),
+                            VarBinding {
+                                ty: bound_type,
+                                mutable: *mutable,
+                                moved: false,
+                            },
+                        );
+                    }
                     last_type = Self::simple_type("Unit");
                 }
                 Statement::Assignment { target, value } => {

@@ -1,5 +1,5 @@
 // Módulo de Dominio Puro PetShop CQRS (Cero capacidades de E/S -> PURE_COMPUTATION)
-// Define tipos refinados, entidades inmutables y contratos Liskov para Escritura (PG) y Lectura (Mongo).
+// Todos los contratos de respuesta HTTP son `struct` explícitos: cero JSON escapado a mano y OpenAPI 3.1 exacto.
 
 type PrecioMascota = Float where value > 0.0
 type NombreMascota = String where value.length > 0
@@ -12,7 +12,29 @@ struct Mascota {
     status: String
 }
 
-type CmdResult = CmdOk(Int, String) | CmdErr(Int, String)
+struct ApiError {
+    error: String
+}
+
+struct HealthStatus {
+    ok: Bool,
+    service: String
+}
+
+struct OutboxFlushResult {
+    flushed: Int
+}
+
+struct DeletePetResult {
+    deleted: Bool,
+    id: String
+}
+
+struct ShutdownAck {
+    shutdown: Bool
+}
+
+type CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
 
 interface CommandStorePets {
     fn registrar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult

@@ -8,13 +8,23 @@ pub struct RestEndpointDoc {
     pub path: String,
     pub requires_auth: bool,
     pub status_codes: Vec<i64>,
+    pub response_schemas: BTreeMap<i64, String>,
     pub source_file: String,
     pub handler_fn: String,
 }
 
+/// Extrae todas las declaraciones `struct` de un programa Nokyma para poblar `components.schemas` en OpenAPI 3.1.
+pub fn collect_structs_from_program(prog: &Program, out: &mut BTreeMap<String, Vec<FieldDecl>>) {
+    for decl in &prog.declarations {
+        if let TopLevelDecl::Struct(s) = &decl.node {
+            out.insert(s.name.clone(), s.fields.clone());
+        }
+    }
+}
+
 /// Analiza estáticamente el AST de módulos Nokyma para descubrir rutas HTTP/1.1 REST
-/// (`metodo == "GET"`, `ruta == "/pets"`, `str_starts_with(ruta, "/pets/")`, `http_respond(reply, code, ...)`),
-/// generando una especificación OpenAPI 3.1.0 determinista sin anotaciones mágicas.
+/// (`metodo == "GET"`, `ruta == "/pets"`, `str_starts_with(ruta, "/pets/")`, `http_json` y `http_respond`),
+/// generando una especificación OpenAPI 3.1.0 con `components.schemas` reales sin decoradores mágicos.
 pub fn extract_endpoints_from_program(file: &str, prog: &Program) -> Vec<RestEndpointDoc> {
     let mut out = Vec::new();
     for decl in &prog.declarations {
@@ -63,18 +73,20 @@ fn scan_expr_routes(
         } => {
             if expr_mentions_auth_guard(condition) {
                 let mut codes = Vec::new();
-                collect_status_codes_block(then_branch, &mut codes);
+                let mut schemas = BTreeMap::new();
+                collect_responses_block(then_branch, &mut codes, &mut schemas);
                 if codes.contains(&401) {
                     *auth_seen = true;
                 }
             }
             if let Some((method, path)) = match_route_condition(condition) {
-                // Omitir rutas internas de control de test como /__shutdown en el contrato público si empieza por /__
                 if !path.starts_with("/__") {
                     let mut codes = Vec::new();
-                    collect_status_codes_block(then_branch, &mut codes);
+                    let mut schemas = BTreeMap::new();
+                    collect_responses_block(then_branch, &mut codes, &mut schemas);
                     if *auth_seen && !codes.contains(&401) {
                         codes.push(401);
+                        schemas.entry(401).or_insert_with(|| "ApiError".into());
                     }
                     if codes.is_empty() {
                         codes.push(200);
@@ -86,6 +98,7 @@ fn scan_expr_routes(
                         path,
                         requires_auth: *auth_seen,
                         status_codes: codes,
+                        response_schemas: schemas,
                         source_file: file.to_string(),
                         handler_fn: fn_name.to_string(),
                     });
@@ -184,36 +197,77 @@ fn extract_http_path(expr: &Expr) -> Option<String> {
     }
 }
 
-fn collect_status_codes_block(block: &Block, codes: &mut Vec<i64>) {
+fn collect_responses_block(
+    block: &Block,
+    codes: &mut Vec<i64>,
+    schemas: &mut BTreeMap<i64, String>,
+) {
     for stmt in &block.statements {
         match &stmt.node {
             Statement::Let { value: e, .. }
             | Statement::Expr(e)
             | Statement::Return(Some(e))
-            | Statement::Assignment { value: e, .. } => collect_status_codes_expr(e, codes),
+            | Statement::Assignment { value: e, .. } => collect_responses_expr(e, codes, schemas),
             Statement::While { body, .. } | Statement::Sync(body) => {
-                collect_status_codes_block(body, codes)
+                collect_responses_block(body, codes, schemas)
             }
             _ => {}
         }
     }
 }
 
-fn collect_status_codes_expr(expr: &Expr, codes: &mut Vec<i64>) {
+fn record_http_json_call(args: &[Expr], codes: &mut Vec<i64>, schemas: &mut BTreeMap<i64, String>) {
+    // args = [reply, status, payload]
+    if let Some(Expr::Literal(Literal::Int(code))) = args.get(1) {
+        codes.push(*code);
+        if let Some(Expr::StructInit { name, .. }) = args.get(2) {
+            schemas.insert(*code, name.clone());
+        }
+    }
+}
+
+fn collect_responses_expr(
+    expr: &Expr,
+    codes: &mut Vec<i64>,
+    schemas: &mut BTreeMap<i64, String>,
+) {
     match expr {
+        Expr::Pipeline { left, right } => {
+            if let Expr::Call { callee, args } = &**right {
+                if let Expr::Variable(name) = &**callee {
+                    if name == "http_json" {
+                        let mut full = Vec::with_capacity(args.len() + 1);
+                        full.push((**left).clone());
+                        full.extend(args.iter().cloned());
+                        record_http_json_call(&full, codes, schemas);
+                    } else if name == "http_respond" {
+                        if let Some(Expr::Literal(Literal::Int(code))) = args.first() {
+                            codes.push(*code);
+                        }
+                    }
+                }
+            }
+            collect_responses_expr(left, codes, schemas);
+            collect_responses_expr(right, codes, schemas);
+        }
         Expr::Call { callee, args } => {
             if let Expr::Variable(name) = &**callee {
-                if name == "http_respond" {
+                if name == "http_json" {
+                    record_http_json_call(args, codes, schemas);
+                } else if name == "http_respond" {
                     if let Some(Expr::Literal(Literal::Int(code))) = args.get(1) {
                         codes.push(*code);
                     }
                 } else if name == "responder_cmd" {
-                    // Comandos CRUD estándar devuelven 200/201 o errores de validación 400/404
                     codes.extend_from_slice(&[200, 201, 400, 404]);
+                    schemas.entry(200).or_insert_with(|| "Mascota".into());
+                    schemas.entry(201).or_insert_with(|| "Mascota".into());
+                    schemas.entry(400).or_insert_with(|| "ApiError".into());
+                    schemas.entry(404).or_insert_with(|| "ApiError".into());
                 }
             }
             for a in args {
-                collect_status_codes_expr(a, codes);
+                collect_responses_expr(a, codes, schemas);
             }
         }
         Expr::If {
@@ -221,22 +275,94 @@ fn collect_status_codes_expr(expr: &Expr, codes: &mut Vec<i64>) {
             else_branch,
             ..
         } => {
-            collect_status_codes_block(then_branch, codes);
+            collect_responses_block(then_branch, codes, schemas);
             if let Some(eb) = else_branch {
-                collect_status_codes_block(eb, codes);
+                collect_responses_block(eb, codes, schemas);
             }
         }
-        Expr::Block(b) => collect_status_codes_block(b, codes),
+        Expr::Block(b) => collect_responses_block(b, codes, schemas),
         Expr::Match { arms, .. } => {
             for arm in arms {
-                collect_status_codes_expr(&arm.body, codes);
+                collect_responses_expr(&arm.body, codes, schemas);
             }
         }
         _ => {}
     }
 }
 
-pub fn render_openapi_json(endpoints: &[RestEndpointDoc]) -> String {
+fn type_expr_to_json_schema(
+    ty: &TypeExpr,
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+) -> String {
+    match ty {
+        TypeExpr::Simple { name, generics, .. } => match name.as_str() {
+            "String" | "NombreMascota" => "{\"type\":\"string\"}".into(),
+            "Int" => "{\"type\":\"integer\"}".into(),
+            "Float" | "PrecioMascota" => "{\"type\":\"number\"}".into(),
+            "Bool" => "{\"type\":\"boolean\"}".into(),
+            "List" => {
+                let inner = generics
+                    .first()
+                    .map(|g| type_expr_to_json_schema(g, known_structs))
+                    .unwrap_or_else(|| "{}".into());
+                format!("{{\"items\":{},\"type\":\"array\"}}", inner)
+            }
+            other if known_structs.contains_key(other) => {
+                format!("{{\"$ref\":\"#/components/schemas/{}\"}}", other)
+            }
+            _ => "{\"type\":\"string\"}".into(),
+        },
+        _ => "{\"type\":\"object\"}".into(),
+    }
+}
+
+fn render_components_schemas(known_structs: &BTreeMap<String, Vec<FieldDecl>>) -> String {
+    let mut entries = Vec::new();
+    for (name, fields) in known_structs {
+        // Omitir structs que porten capacidades de infraestructura (ej. RepoPostgresOutbox { pg: PgCap })
+        let has_cap_field = fields.iter().any(|f| {
+            matches!(
+                &f.type_expr,
+                TypeExpr::Simple { name: tn, .. }
+                    if tn.ends_with("Cap") || tn.ends_with("Store") || tn.ends_with("Listener")
+            )
+        });
+        if has_cap_field {
+            continue;
+        }
+
+        let mut sorted_fields = fields.clone();
+        sorted_fields.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let req_names: Vec<String> = sorted_fields
+            .iter()
+            .map(|f| escape_json_str(&f.name))
+            .collect();
+        let props: Vec<String> = sorted_fields
+            .iter()
+            .map(|f| {
+                format!(
+                    "{}: {}",
+                    escape_json_str(&f.name),
+                    type_expr_to_json_schema(&f.type_expr, known_structs)
+                )
+            })
+            .collect();
+
+        entries.push(format!(
+            "      {}: {{\"properties\":{{{}}},\"required\":[{}],\"type\":\"object\"}}",
+            escape_json_str(name),
+            props.join(", "),
+            req_names.join(", ")
+        ));
+    }
+    entries.join(",\n")
+}
+
+pub fn render_openapi_json(
+    endpoints: &[RestEndpointDoc],
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+) -> String {
     let mut by_path: BTreeMap<String, Vec<&RestEndpointDoc>> = BTreeMap::new();
     for ep in endpoints {
         by_path.entry(ep.path.clone()).or_default().push(ep);
@@ -259,7 +385,11 @@ pub fn render_openapi_json(endpoints: &[RestEndpointDoc]) -> String {
                 "[]"
             };
             let req_body = if matches!(op.method.as_str(), "POST" | "PUT" | "PATCH") {
-                ",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\"}}},\"required\":true}"
+                if path.starts_with("/pets") && known_structs.contains_key("Mascota") {
+                    ",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/Mascota\"}}},\"required\":true}"
+                } else {
+                    ",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\"}}},\"required\":true}"
+                }
             } else {
                 ""
             };
@@ -269,17 +399,34 @@ pub fn render_openapi_json(endpoints: &[RestEndpointDoc]) -> String {
                 .iter()
                 .map(|c| {
                     let desc = match c {
-                        200 => "OK (JSON canónico)",
+                        200 => "OK (JSON canónico tipado)",
                         201 => "Recurso creado en PostgreSQL + registrado en Transactional Outbox",
                         400 => "Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)",
                         401 => "Token X-Nokyma-Token ausente o inválido",
                         404 => "Recurso no encontrado en proyección CQRS MongoDB",
                         _ => "Respuesta HTTP",
                     };
+                    let content_part = if let Some(schema_name) = op.response_schemas.get(c) {
+                        if known_structs.contains_key(schema_name) {
+                            format!(
+                                ",\"content\":{{\"application/json\":{{\"schema\":{{\"$ref\":\"#/components/schemas/{}\"}}}}}}",
+                                schema_name
+                            )
+                        } else {
+                            String::new()
+                        }
+                    } else if *c == 200 && op.method == "GET" && path == "/pets" && known_structs.contains_key("Mascota") {
+                        ",\"content\":{\"application/json\":{\"schema\":{\"items\":{\"$ref\":\"#/components/schemas/Mascota\"},\"type\":\"array\"}}}".into()
+                    } else if *c == 200 && op.method == "GET" && path == "/pets/{id}" && known_structs.contains_key("Mascota") {
+                        ",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/Mascota\"}}}".into()
+                    } else {
+                        String::new()
+                    };
                     format!(
-                        "{}: {{\"description\":{}}}",
+                        "{}: {{\"description\":{}{}}}",
                         escape_json_str(&c.to_string()),
-                        escape_json_str(desc)
+                        escape_json_str(desc),
+                        content_part
                     )
                 })
                 .collect();
@@ -305,8 +452,11 @@ pub fn render_openapi_json(endpoints: &[RestEndpointDoc]) -> String {
         ));
     }
 
+    let schemas_block = render_components_schemas(known_structs);
+
     format!(
-        "{{\n  \"openapi\": \"3.1.0\",\n  \"info\": {{\n    \"title\": \"Nokyma PetShop CQRS + Outbox REST API\",\n    \"version\": \"1.0.0\",\n    \"description\": \"Especificación OpenAPI 3.1 autogenerada por `nokymac doc` mediante análisis estático del AST Nokyma (PostgreSQL Write + Outbox -> MongoDB CQRS Read).\"\n  }},\n  \"components\": {{\n    \"securitySchemes\": {{\n      \"NokymaHmacToken\": {{\n        \"type\": \"apiKey\",\n        \"in\": \"header\",\n        \"name\": \"X-Nokyma-Token\"\n      }}\n    }}\n  }},\n  \"paths\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"openapi\": \"3.1.0\",\n  \"info\": {{\n    \"title\": \"Nokyma PetShop CQRS + Outbox REST API\",\n    \"version\": \"1.1.0\",\n    \"description\": \"Especificación OpenAPI 3.1 con components.schemas tipados autogenerada por `nokymac doc` desde los structs y rutas del AST Nokyma.\"\n  }},\n  \"components\": {{\n    \"schemas\": {{\n{}\n    }},\n    \"securitySchemes\": {{\n      \"NokymaHmacToken\": {{\n        \"type\": \"apiKey\",\n        \"in\": \"header\",\n        \"name\": \"X-Nokyma-Token\"\n      }}\n    }}\n  }},\n  \"paths\": {{\n{}\n  }}\n}}\n",
+        schemas_block,
         path_entries.join(",\n")
     )
 }

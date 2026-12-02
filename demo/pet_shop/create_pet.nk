@@ -21,10 +21,10 @@ impl CommandStorePets for RepoPostgresOutbox {
         let tx = pg_begin(self.pg)
 
         if not json_valid(body_json) {
-            return CmdResult::CmdErr(400, "{\"error\":\"invalid_json\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "invalid_json" })
         }
         if (not json_has_key(body_json, "name")) or (not json_has_key(body_json, "category")) or (not json_has_key(body_json, "price")) {
-            return CmdResult::CmdErr(400, "{\"error\":\"missing_required_fields\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "missing_required_fields" })
         }
 
         let name = json_get_str(body_json, "name")
@@ -36,48 +36,44 @@ impl CommandStorePets for RepoPostgresOutbox {
             "available"
         }
 
-        // Escribimos en PostgreSQL dentro de la transacción lineal unique PgTx
         let sql_insert = "INSERT INTO pets (id, name, category, price, status) VALUES ($1, $2, $3, CAST($4 AS DOUBLE PRECISION), $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price, status = EXCLUDED.status"
         let tx = pg_tx_exec(tx, sql_insert, [id, name, category, to_string(price), status])
 
         // Si las invariantes de dominio fallan, salimos temprano SIN llamar a pg_rollback:
         // Perceus inyecta Drop(tx) y revierte en PostgreSQL tanto la fila como la transacción.
         if (name.length == 0) or (price <= 0.0) {
-            return CmdResult::CmdErr(400, "{\"error\":\"invalid_domain_price_or_name_rolled_back\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "invalid_domain_price_or_name_rolled_back" })
         }
 
-        let nombre_ok = validar_nombre_dominio(name)
-        let precio_ok = validar_precio_dominio(price)
         let entidad = Mascota {
             id: id,
-            name: nombre_ok,
+            name: validar_nombre_dominio(name),
             category: category,
-            price: precio_ok,
+            price: validar_precio_dominio(price),
             status: status
         }
         let payload = serializar_mascota_vista(entidad)
 
-        // Registro atómico en Transactional Outbox dentro de la misma unique PgTx
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
         let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
 
-        let ok = pg_commit(tx)
-        return CmdResult::CmdOk(201, payload)
+        let _ = pg_commit(tx)
+        return CmdResult::CmdOk(201, entidad)
     }
 
     fn actualizar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult {
         let tx = pg_begin(self.pg)
 
         if not json_valid(body_json) {
-            return CmdResult::CmdErr(400, "{\"error\":\"invalid_json\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "invalid_json" })
         }
         if (not json_has_key(body_json, "name")) or (not json_has_key(body_json, "category")) or (not json_has_key(body_json, "price")) {
-            return CmdResult::CmdErr(400, "{\"error\":\"missing_required_fields\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "missing_required_fields" })
         }
 
         let existe_json = pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", [id])
         if json_array_len(existe_json) == 0 {
-            return CmdResult::CmdErr(404, "{\"error\":\"pet_not_found\"}")
+            return CmdResult::CmdErr(404, ApiError { error: "pet_not_found" })
         }
 
         let name = json_get_str(body_json, "name")
@@ -90,7 +86,7 @@ impl CommandStorePets for RepoPostgresOutbox {
         }
 
         if (name.length == 0) or (price <= 0.0) {
-            return CmdResult::CmdErr(400, "{\"error\":\"invalid_domain_price_or_name_rolled_back\"}")
+            return CmdResult::CmdErr(400, ApiError { error: "invalid_domain_price_or_name_rolled_back" })
         }
 
         let sql_upd = "UPDATE pets SET name = $2, category = $3, price = CAST($4 AS DOUBLE PRECISION), status = $5 WHERE id = $1"
@@ -108,8 +104,8 @@ impl CommandStorePets for RepoPostgresOutbox {
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
         let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
 
-        let ok = pg_commit(tx)
-        return CmdResult::CmdOk(200, payload)
+        let _ = pg_commit(tx)
+        return CmdResult::CmdOk(200, entidad)
     }
 
     fn eliminar_mascota(borrow self: Self, id: String) -> CmdResult {
@@ -117,15 +113,15 @@ impl CommandStorePets for RepoPostgresOutbox {
 
         let existe_json = pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", [id])
         if json_array_len(existe_json) == 0 {
-            return CmdResult::CmdErr(404, "{\"error\":\"pet_not_found\"}")
+            return CmdResult::CmdErr(404, ApiError { error: "pet_not_found" })
         }
 
         let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", [id])
-        let payload = "{\"deleted\":true,\"id\":\"" + id + "\"}"
+        let del_info = DeletePetResult { deleted: true, id: id }
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
-        let tx = pg_tx_exec(tx, sql_outbox, ["PET_DELETED", id, payload])
+        let tx = pg_tx_exec(tx, sql_outbox, ["PET_DELETED", id, json_stringify(del_info)])
 
-        let ok = pg_commit(tx)
-        return CmdResult::CmdOk(200, payload)
+        let _ = pg_commit(tx)
+        return CmdResult::CmdDeleted(del_info)
     }
 }

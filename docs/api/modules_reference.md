@@ -177,7 +177,12 @@ security_profile: PURE_COMPUTATION (zero I/O capabilities)
 type PrecioMascota = Float where value > 0
 type NombreMascota = String where value.length > 0
 struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
-adt CmdResult = CmdOk(Int, String) | CmdErr(Int, String)
+struct ApiError = { error: String }
+struct HealthStatus = { ok: Bool, service: String }
+struct OutboxFlushResult = { flushed: Int }
+struct DeletePetResult = { deleted: Bool, id: String }
+struct ShutdownAck = { shutdown: Bool }
+adt CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
 interface CommandStorePets {
   fn registrar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
     requires id.length > 0
@@ -219,7 +224,7 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/handlers.nk
 security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
-fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Bool
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Unit
 fn extraer_id_ruta_pets(ruta: String) -> String
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
 ```

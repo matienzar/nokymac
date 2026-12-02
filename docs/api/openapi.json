@@ -2,10 +2,23 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nokyma PetShop CQRS + Outbox REST API",
-    "version": "1.0.0",
-    "description": "Especificación OpenAPI 3.1 autogenerada por `nokymac doc` mediante análisis estático del AST Nokyma (PostgreSQL Write + Outbox -> MongoDB CQRS Read)."
+    "version": "1.1.0",
+    "description": "Especificación OpenAPI 3.1 con components.schemas tipados autogenerada por `nokymac doc` desde los structs y rutas del AST Nokyma."
   },
   "components": {
+    "schemas": {
+      "ApiError": {"properties":{"error": {"type":"string"}},"required":["error"],"type":"object"},
+      "CapaDensa": {"properties":{"pesos": {"type":"string"}, "sesgo": {"type":"string"}},"required":["pesos", "sesgo"],"type":"object"},
+      "DeletePetResult": {"properties":{"deleted": {"type":"boolean"}, "id": {"type":"string"}},"required":["deleted", "id"],"type":"object"},
+      "DetectorAnomalias": {"properties":{"escala": {"type":"number"}, "id_modelo": {"type":"string"}},"required":["escala", "id_modelo"],"type":"object"},
+      "HealthStatus": {"properties":{"ok": {"type":"boolean"}, "service": {"type":"string"}},"required":["ok", "service"],"type":"object"},
+      "Mascota": {"properties":{"categoria": {"type":"string"}, "id": {"type":"string"}, "nombre": {"type":"string"}, "precio": {"type":"string"}},"required":["categoria", "id", "nombre", "precio"],"type":"object"},
+      "OutboxFlushResult": {"properties":{"flushed": {"type":"integer"}},"required":["flushed"],"type":"object"},
+      "PasarelaCripto": {"properties":{"red": {"type":"string"}},"required":["red"],"type":"object"},
+      "PasarelaLocal": {"properties":{"comercio": {"type":"string"}, "tarifa": {"type":"integer"}},"required":["comercio", "tarifa"],"type":"object"},
+      "Resumen": {"properties":{"etiqueta": {"type":"string"}, "puntuacion": {"type":"number"}},"required":["etiqueta", "puntuacion"],"type":"object"},
+      "ShutdownAck": {"properties":{"shutdown": {"type":"boolean"}},"required":["shutdown"],"type":"object"}
+    },
     "securitySchemes": {
       "NokymaHmacToken": {
         "type": "apiKey",
@@ -16,19 +29,19 @@
   },
   "paths": {
   "/health": {
-    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico)"}},"security":[],"summary":"GET /health (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthStatus"}}}}},"security":[],"summary":"GET /health (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
   },
   "/outbox/flush": {
-    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico)"}, "401": {"description":"Token X-Nokyma-Token ausente o inválido"}},"security":[{"NokymaHmacToken":[]}],"summary":"POST /outbox/flush (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OutboxFlushResult"}}}}, "401": {"description":"Token X-Nokyma-Token ausente o inválido","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[{"NokymaHmacToken":[]}],"summary":"POST /outbox/flush (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
   },
   "/pets": {
-    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico)"}},"security":[],"summary":"GET /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
-    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico)"}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox"}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)"}, "401": {"description":"Token X-Nokyma-Token ausente o inválido"}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB"}},"security":[{"NokymaHmacToken":[]}],"summary":"POST /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Mascota"},"type":"array"}}}}},"security":[],"summary":"GET /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "401": {"description":"Token X-Nokyma-Token ausente o inválido","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[{"NokymaHmacToken":[]}],"summary":"POST /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
   },
   "/pets/{id}": {
-    "get": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico)"}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)"}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB"}},"security":[],"summary":"GET /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
-    "put": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico)"}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox"}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)"}, "401": {"description":"Token X-Nokyma-Token ausente o inválido"}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB"}},"security":[{"NokymaHmacToken":[]}],"summary":"PUT /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
-    "delete": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico)"}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox"}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)"}, "401": {"description":"Token X-Nokyma-Token ausente o inválido"}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB"}},"security":[{"NokymaHmacToken":[]}],"summary":"DELETE /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+    "get": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[],"summary":"GET /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "put": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "401": {"description":"Token X-Nokyma-Token ausente o inválido","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[{"NokymaHmacToken":[]}],"summary":"PUT /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "delete": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "401": {"description":"Token X-Nokyma-Token ausente o inválido","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[{"NokymaHmacToken":[]}],"summary":"DELETE /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
   }
   }
 }

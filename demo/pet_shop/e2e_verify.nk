@@ -33,13 +33,13 @@ fn main() -> String {
     let net = net_sandbox([pg_ep, mongo_ep, "127.0.0.1:*"])
     let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
     let mongo = mongo_connect(net, mongo_ep, mongo_db)
-    let ok_schema = init_pg_schema(pg)
+    let _ = init_pg_schema(pg)
 
     // Limpiar estado previo para ejecución determinista e idempotente
-    let c1 = pg_exec(pg, "DELETE FROM outbox_events", [])
-    let c2 = pg_exec(pg, "DELETE FROM pets", [])
-    let d1 = mongo_delete_one(mongo, "pets_view", "pet-luna")
-    let d2 = mongo_delete_one(mongo, "pets_view", "pet-ghost")
+    let _ = pg_exec(pg, "DELETE FROM outbox_events", [])
+    let _ = pg_exec(pg, "DELETE FROM pets", [])
+    let _ = mongo_delete_one(mongo, "pets_view", "pet-luna")
+    let _ = mongo_delete_one(mongo, "pets_view", "pet-ghost")
 
     let secreto = "e2e-hmac-petshop-token"
     let srv = http_listen(net, "127.0.0.1:0")

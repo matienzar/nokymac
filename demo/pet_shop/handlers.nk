@@ -1,4 +1,5 @@
-// Enrutador HTTP/1.1 REST Vertical para PetShop CQRS (Cero middlewares ocultos)
+// Enrutador HTTP/1.1 REST Vertical para PetShop CQRS (Cero middlewares ocultos, cero escapes JSON)
+// - Respuestas tipadas con `reply |> http_json(status, struct)` -> esquema OpenAPI 3.1 exacto
 // - Comandos (POST / PUT / DELETE) -> PostgreSQL + Transactional Outbox (autenticados con X-Nokyma-Token)
 // - Consultas (GET /pets, GET /pets/:id) -> MongoDB 7 `pets_view` (CQRS Read Model)
 
@@ -6,15 +7,23 @@ import "domain.nk"
 import "create_pet.nk"
 import "outbox_relay.nk"
 
-fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Bool {
-    return match res {
-        CmdResult::CmdOk(code, payload) => {
+fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) {
+    match res {
+        CmdResult::CmdOk(code, mascota) => {
             if auto_relay {
-                let n = procesar_outbox_batch(pg, mongo)
+                let _ = procesar_outbox_batch(pg, mongo)
             }
-            http_respond(reply, code, payload)
+            reply |> http_json(code, mascota)
         },
-        CmdResult::CmdErr(code, err_body) => http_respond(reply, code, err_body),
+        CmdResult::CmdDeleted(info) => {
+            if auto_relay {
+                let _ = procesar_outbox_batch(pg, mongo)
+            }
+            reply |> http_json(200, info)
+        },
+        CmdResult::CmdErr(code, err) => {
+            reply |> http_json(code, err)
+        },
     }
 }
 
@@ -25,7 +34,6 @@ fn extraer_id_ruta_pets(ruta: String) -> String {
     return ""
 }
 
-// Devuelve `true` para continuar aceptando conexiones, o `false` si se solicitó `/__shutdown` autorizado.
 fn atender_peticion_rest(
     srv: HttpListener,
     repo_cmd: RepoPostgresOutbox,
@@ -37,53 +45,53 @@ fn atender_peticion_rest(
         HttpInbound::HttpReq(metodo, ruta, token, cuerpo, reply) => {
             // 1. Endpoint público de salud (liveness/readiness)
             if (metodo == "GET") and (ruta == "/health") {
-                let ok = http_respond(reply, 200, "{\"ok\":true,\"service\":\"nokyma-petshop-cqrs\"}")
+                reply |> http_json(200, HealthStatus { ok: true, service: "nokyma-petshop-cqrs" })
                 return true
             }
 
             // 2. Lado de Lectura CQRS (MongoDB `pets_view`)
             if (metodo == "GET") and (ruta == "/pets") {
                 let lista_json = vista_qry.listar_catalogo()
-                let ok = http_respond(reply, 200, lista_json)
+                let _ = http_respond(reply, 200, lista_json)
                 return true
             }
 
             if (metodo == "GET") and str_starts_with(ruta, "/pets/") {
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    let ok = http_respond(reply, 400, "{\"error\":\"missing_pet_id\"}")
+                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
                     return true
                 }
                 let doc = vista_qry.obtener_por_id(pet_id)
                 if doc.length == 0 {
-                    let ok = http_respond(reply, 404, "{\"error\":\"pet_not_found_in_cqrs_view\"}")
+                    reply |> http_json(404, ApiError { error: "pet_not_found_in_cqrs_view" })
                 } else {
-                    let ok = http_respond(reply, 200, doc)
+                    let _ = http_respond(reply, 200, doc)
                 }
                 return true
             }
 
             // 3. Autenticación explícita en tiempo constante para todos los comandos de escritura
             if not constant_time_eq(token, secreto) {
-                let ok = http_respond(reply, 401, "{\"error\":\"unauthorized_token\"}")
+                reply |> http_json(401, ApiError { error: "unauthorized_token" })
                 return true
             }
 
             if (metodo == "POST") and (ruta == "/__shutdown") {
-                let ok = http_respond(reply, 200, "{\"shutdown\":true}")
+                reply |> http_json(200, ShutdownAck { shutdown: true })
                 return false
             }
 
             if (metodo == "POST") and (ruta == "/outbox/flush") {
                 let n = procesar_outbox_batch(repo_cmd.pg, vista_qry.mongo)
-                let ok = http_respond(reply, 200, "{\"flushed\":" + to_string(n) + "}")
+                reply |> http_json(200, OutboxFlushResult { flushed: n })
                 return true
             }
 
             // 4. Comandos CRUD sobre PostgreSQL + Outbox
             if (metodo == "POST") and (ruta == "/pets") {
                 if not json_valid(cuerpo) {
-                    let ok = http_respond(reply, 400, "{\"error\":\"invalid_json\"}")
+                    reply |> http_json(400, ApiError { error: "invalid_json" })
                     return true
                 }
                 let pet_id = if json_has_key(cuerpo, "id") {
@@ -92,37 +100,37 @@ fn atender_peticion_rest(
                     "pet-" + str_slice(sha256(cuerpo), 0, 8)
                 }
                 if pet_id.length == 0 {
-                    let ok = http_respond(reply, 400, "{\"error\":\"empty_id\"}")
+                    reply |> http_json(400, ApiError { error: "empty_id" })
                     return true
                 }
                 let cmd_res = repo_cmd.registrar_mascota(pet_id, cuerpo)
-                let ok = responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
                 return true
             }
 
             if (metodo == "PUT") and str_starts_with(ruta, "/pets/") {
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    let ok = http_respond(reply, 400, "{\"error\":\"missing_pet_id\"}")
+                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
                     return true
                 }
                 let cmd_res = repo_cmd.actualizar_mascota(pet_id, cuerpo)
-                let ok = responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
                 return true
             }
 
             if (metodo == "DELETE") and str_starts_with(ruta, "/pets/") {
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    let ok = http_respond(reply, 400, "{\"error\":\"missing_pet_id\"}")
+                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
                     return true
                 }
                 let cmd_res = repo_cmd.eliminar_mascota(pet_id)
-                let ok = responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
                 return true
             }
 
-            let ok = http_respond(reply, 404, "{\"error\":\"route_not_found\"}")
+            reply |> http_json(404, ApiError { error: "route_not_found" })
             return true
         }
     }

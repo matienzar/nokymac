@@ -18,7 +18,11 @@ impl Parser {
 
         if self.match_token(Token::KwLet) {
             let mutable = self.match_token(Token::KwMut);
-            let name = self.expect_identifier()?;
+            let name = if !mutable && self.match_token(Token::Underscore) {
+                "_".to_string()
+            } else {
+                self.expect_identifier()?
+            };
             let type_expr = if self.match_token(Token::Colon) {
                 Some(self.parse_type_expr()?)
             } else {

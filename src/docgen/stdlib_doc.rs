@@ -139,6 +139,17 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
             .map(format_sig)
             .collect();
 
+        if cat == "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)" {
+            fns.insert(
+                0,
+                StdlibFnDoc {
+                    name: "http_json".into(),
+                    signature: "fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit".into(),
+                    linear_note: "Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)",
+                },
+            );
+        }
+
         if cat == "Primitivas Base, Strings y Concurrencia" {
             let polymorphic = [
                 ("print", "fn print(val: T) -> Unit", "Polimórfica"),

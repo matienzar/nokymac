@@ -115,8 +115,70 @@ impl TypeChecker {
                     })),
                 }
             }
+            "http_json" => Some(self.check_builtin_http_json(
+                args,
+                env,
+                fn_return_type,
+                loop_depth,
+                span,
+            )),
             _ => None,
         }
+    }
+
+    fn check_builtin_http_json(
+        &self,
+        args: &[Expr],
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<TypeExpr, TypeError> {
+        if args.len() != 3 {
+            return Err(TypeError {
+                message: format!(
+                    "'http_json(reply, status, struct_payload)' espera 3 argumentos, se pasaron {}",
+                    args.len()
+                ),
+                span: span.clone(),
+            });
+        }
+        let reply_ty = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
+        let expected_reply = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "HttpReply".into(),
+            generics: vec![],
+        };
+        self.expect_type(&expected_reply, &reply_ty, span)?;
+        self.consume_expr_if_unique(&args[0], env, span)?;
+
+        let status_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
+        self.expect_type(&Self::simple_type("Int"), &status_ty, span)?;
+
+        let raw_payload_ty = self.infer_expr(&args[2], env, fn_return_type, loop_depth, span)?;
+        let payload_ty = self.resolve_base_type(&raw_payload_ty);
+        let is_valid_schema_type = match &payload_ty {
+            TypeExpr::Simple { name, generics, .. } if generics.is_empty() => {
+                self.structs.contains_key(name)
+            }
+            TypeExpr::Simple { name, generics, .. } if name == "List" => match generics.first() {
+                Some(TypeExpr::Simple { name: inner, .. }) => self.structs.contains_key(inner),
+                _ => false,
+            },
+            _ => false,
+        };
+
+        if !is_valid_schema_type {
+            return Err(TypeError {
+                message: format!(
+                    "'http_json' exige un 'struct' explícito o 'List[Struct]' como payload para garantizar esquema OpenAPI 3.1 determinista; encontrado {:?}",
+                    payload_ty
+                ),
+                span: span.clone(),
+            });
+        }
+
+        Ok(Self::simple_type("Unit"))
     }
 
     fn check_builtin_send(

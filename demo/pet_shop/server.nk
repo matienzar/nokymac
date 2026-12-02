@@ -30,7 +30,7 @@ fn main() -> String {
     let net = net_sandbox([pg_ep, mongo_ep, bind_addr])
     let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
     let mongo = mongo_connect(net, mongo_ep, mongo_db)
-    let schema_ok = init_pg_schema(pg)
+    let _ = init_pg_schema(pg)
 
     // Drenar cualquier evento pendiente en Outbox al iniciar tras una caída previa
     let recuperados = procesar_outbox_batch(pg, mongo)

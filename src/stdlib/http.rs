@@ -171,6 +171,39 @@ fn send_http_request(
     http_ok(status_code, resp_body)
 }
 
+fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Result<(), String> {
+    let mut guard = reply.0.lock().unwrap();
+    let mut stream = match guard.stream.take() {
+        Some(s) => s,
+        None => return Err("http_respond/http_json: la respuesta ya fue enviada".into()),
+    };
+
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        422 => "Unprocessable Entity",
+        500 => "Internal Server Error",
+        _ => "Response",
+    };
+    let wire = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        status,
+        reason,
+        body.len(),
+        body
+    );
+    stream
+        .write_all(wire.as_bytes())
+        .and_then(|_| stream.flush())
+        .map_err(|e| format!("Error enviando respuesta HTTP: {}", e))
+}
+
 pub fn try_call_http(
     func_name: &str,
     mut args: Vec<Value>,
@@ -291,38 +324,23 @@ pub fn try_call_http(
                 Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
                 _ => return Some(Err("http_respond: se esperaba unique HttpReply".into())),
             };
-
-            let mut guard = reply.0.lock().unwrap();
-            let mut stream = match guard.stream.take() {
-                Some(s) => s,
-                None => return Some(Err("http_respond: la respuesta ya fue enviada".into())),
+            write_http_reply(reply, status, &body).map(|_| Value::Bool(true))
+        }),
+        "http_json" => Some({
+            if args.len() != 3 {
+                return Some(Err("http_json espera (unique HttpReply, Int, Struct | List[Struct])".into()));
+            }
+            let payload = args.pop().unwrap();
+            let status = match args.pop() {
+                Some(Value::Int(code)) => code,
+                _ => return Some(Err("http_json: status debe ser Int".into())),
             };
-
-            let reason = match status {
-                200 => "OK",
-                201 => "Created",
-                204 => "No Content",
-                400 => "Bad Request",
-                401 => "Unauthorized",
-                403 => "Forbidden",
-                404 => "Not Found",
-                409 => "Conflict",
-                422 => "Unprocessable Entity",
-                500 => "Internal Server Error",
-                _ => "Response",
+            let reply = match args.pop() {
+                Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
+                _ => return Some(Err("http_json: se esperaba unique HttpReply".into())),
             };
-            let wire = format!(
-                "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                status,
-                reason,
-                body.len(),
-                body
-            );
-            stream
-                .write_all(wire.as_bytes())
-                .and_then(|_| stream.flush())
-                .map(|_| Value::Bool(true))
-                .map_err(|e| format!("Error enviando respuesta HTTP: {}", e))
+            let body = super::json::value_to_canonical_json(&payload);
+            write_http_reply(reply, status, &body).map(|_| Value::Unit)
         }),
         "http_get" => Some({
             let cap = match borrow_net(args.first(), "http_get") {

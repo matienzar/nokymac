@@ -140,6 +140,7 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "print",
         "to_string",
         "json_stringify",
+        "http_json",
         "to_int",
         "to_float",
         "channel",

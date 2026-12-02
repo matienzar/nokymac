@@ -4,7 +4,11 @@ pub mod stdlib_doc;
 
 use crate::frontend::{lexer, parser};
 use crate::mcp::introspect::{inspect_program, ModuleManifest};
-use openapi::{extract_endpoints_from_program, render_openapi_json, RestEndpointDoc};
+use openapi::{
+    collect_structs_from_program, extract_endpoints_from_program, render_openapi_json,
+    RestEndpointDoc,
+};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use stdlib_doc::{collect_stdlib_categories, render_stdlib_markdown};
@@ -120,6 +124,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
 
     let mut manifests = Vec::with_capacity(nk_files.len());
     let mut endpoints = Vec::new();
+    let mut known_structs = BTreeMap::new();
 
     for file in &nk_files {
         let display_name = file.to_string_lossy().replace('\\', "/");
@@ -131,6 +136,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
             .parse_program()
             .map_err(|e| format!("nokymac doc: error sintáctico en '{}': {}", display_name, e.message))?;
 
+        collect_structs_from_program(&prog, &mut known_structs);
         endpoints.extend(extract_endpoints_from_program(&display_name, &prog));
         manifests.push(inspect_program(&display_name, &prog));
     }
@@ -143,7 +149,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
 
     let stdlib_md = render_stdlib_markdown();
     let modules_md = render_modules_markdown(&manifests, &endpoints);
-    let openapi_json = render_openapi_json(&endpoints);
+    let openapi_json = render_openapi_json(&endpoints, &known_structs);
     let portal_html = html::render_portal_html(&manifests, &endpoints, &categories);
 
     let summary = DocGenSummary {

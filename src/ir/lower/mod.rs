@@ -232,6 +232,11 @@ impl LoweringContext {
                 value,
                 ..
             } => {
+                if name == "_" {
+                    let lowered_val = self.lower_expr(value);
+                    out.push(IrStmt::Expr(lowered_val));
+                    return;
+                }
                 self.resolver.record_let(name, type_expr.as_ref(), value);
                 let lowered_val = self.lower_expr(value);
                 out.push(IrStmt::Let {

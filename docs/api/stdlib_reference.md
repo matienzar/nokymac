@@ -92,6 +92,7 @@ Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío 
 
 | Primitiva | Firma Estática | Semántica Lineal / Perceus |
 | :--- | :--- | :--- |
+| `http_json` | `fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit` | Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1) |
 | `http_listen` | `fn http_listen(borrow NetCap, String) -> HttpListener` | Préstamo (`borrow` — sin transferencia de propiedad) |
 | `http_listener_addr` | `fn http_listener_addr(borrow HttpListener) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
 | `http_accept_once` | `fn http_accept_once(borrow HttpListener) -> HttpInbound` | Préstamo (`borrow` — sin transferencia de propiedad) |
