@@ -9,6 +9,7 @@
 | `FsCap` | Capacidad de sistema de ficheros confinada a un directorio raíz canónico. |
 | `NetCap` | Capacidad de red confinada a una lista blanca explícita de `host:puerto`. |
 | `EnvCap` | Capacidad de lectura de variables de entorno restringida por lista blanca. |
+| `ConfigCap` | Recurso nativo gestionado por el runtime. |
 | `Matrix` | Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus. |
 | `KvStore` | Almacén clave-valor transaccional en memoria. |
 | `KvTx` | Transacción lineal en memoria (`unique KvTx`) con `ROLLBACK` automático en `Drop`. |
@@ -33,7 +34,7 @@
 
 ### Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)
 
- Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.
+Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.
 
 | Primitiva | Firma Estática | Semántica Lineal / Perceus |
 | :--- | :--- | :--- |
@@ -46,6 +47,20 @@
 | `net_allows` | `fn net_allows(borrow NetCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
 | `env_sandbox` | `fn env_sandbox(List[String]) -> EnvCap` | Valor puro / inmutable |
 | `env_get_or` | `fn env_get_or(borrow EnvCap, String, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
+
+### Configuración Multi-Stage CI/CD (`ConfigCap`)
+
+Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).
+
+| Primitiva | Firma Estática | Semántica Lineal / Perceus |
+| :--- | :--- | :--- |
+| `config_load` | `fn config_load(borrow FsCap, borrow EnvCap, String) -> ConfigCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_stage` | `fn config_stage(borrow ConfigCap) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_has` | `fn config_has(borrow ConfigCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_str` | `fn config_str(borrow ConfigCap, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_int` | `fn config_int(borrow ConfigCap, String) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_float` | `fn config_float(borrow ConfigCap, String) -> Float` | Préstamo (`borrow` — sin transferencia de propiedad) |
+| `config_bool` | `fn config_bool(borrow ConfigCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
 
 ### Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)
 

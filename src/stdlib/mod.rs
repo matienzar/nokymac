@@ -1,4 +1,5 @@
 pub mod caps;
+pub mod config;
 pub mod core;
 pub mod crypto;
 pub mod fs;
@@ -61,6 +62,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "FsCap",
         "NetCap",
         "EnvCap",
+        "ConfigCap",
         "Matrix",
         "KvStore",
         "KvTx",
@@ -757,6 +759,46 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
             return_type: t_simple("Bool"),
         },
+        // Configuración Empresarial Multi-Stage CI/CD con ConfigCap (Hito 3.2)
+        StdlibSignature {
+            name: "config_load",
+            params: vec![
+                t_borrow("FsCap"),
+                t_borrow("EnvCap"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("ConfigCap"),
+        },
+        StdlibSignature {
+            name: "config_stage",
+            params: vec![t_borrow("ConfigCap")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "config_has",
+            params: vec![t_borrow("ConfigCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "config_str",
+            params: vec![t_borrow("ConfigCap"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "config_int",
+            params: vec![t_borrow("ConfigCap"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "config_float",
+            params: vec![t_borrow("ConfigCap"), t_simple("String")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "config_bool",
+            params: vec![t_borrow("ConfigCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
     ]
 }
 
@@ -773,6 +815,12 @@ pub fn call_stdlib(
     }
     if let Some(res) = caps::try_call_caps(func_name, &eval_args) {
         return res;
+    }
+    if func_name.starts_with("config_") {
+        if let Some(res) = config::try_call_config(func_name, &eval_args) {
+            return res;
+        }
+        return Err(format!("Función config desconocida: {}", func_name));
     }
     if let Some(res) = security::try_call_security(func_name, &eval_args) {
         return res;

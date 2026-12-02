@@ -246,11 +246,11 @@ fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
 ### `demo/pet_shop/server.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `ninguna`
-- **Capacidades instanciadas:** `EnvCap, MongoCap, NetCap, PgCap`
+- **Capacidades instanciadas:** `ConfigCap, EnvCap, FsCap, MongoCap, NetCap, PgCap`
 
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/server.nk
-security_profile: CAPABILITY_GATED (required=[], minted=[EnvCap, MongoCap, NetCap, PgCap])
+security_profile: CAPABILITY_GATED (required=[], minted=[ConfigCap, EnvCap, FsCap, MongoCap, NetCap, PgCap])
 fn main() -> String
 ```
 

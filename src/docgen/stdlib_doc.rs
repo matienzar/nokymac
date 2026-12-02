@@ -18,6 +18,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)"
     } else if name.starts_with("mongo_") {
         "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)"
+    } else if name.starts_with("config_") {
+        "Configuración Multi-Stage CI/CD (`ConfigCap`)"
     } else if name.starts_with("http_") {
         "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)"
     } else if matches!(
@@ -57,6 +59,9 @@ fn categorize_fn(name: &str) -> &'static str {
 
 fn category_description(cat: &str) -> &'static str {
     match cat {
+        "Configuración Multi-Stage CI/CD (`ConfigCap`)" => {
+            "Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`)."
+        }
         "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)" => {
             "Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`."
         }
@@ -67,7 +72,7 @@ fn category_description(cat: &str) -> &'static str {
             "Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder."
         }
         "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)" => {
-            " Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita."
+            "Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita."
         }
         "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)" => {
             "Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes."
@@ -116,6 +121,7 @@ fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
 pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
     let ordered_cats = [
         "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)",
+        "Configuración Multi-Stage CI/CD (`ConfigCap`)",
         "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)",
         "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)",
         "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)",

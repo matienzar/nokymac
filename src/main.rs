@@ -15,6 +15,7 @@ fn print_usage() {
     eprintln!("  inspect [--json] <archivo.nk>                      : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
     eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
+    eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
     eprintln!("  doc [--out <dir>] [<ruta_nk_o_dir>]                : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
     eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
 }
@@ -43,6 +44,62 @@ fn main() {
             process::exit(1);
         }
         return;
+    }
+
+    if command == "check-config" {
+        let mut json_mode = false;
+        let mut positional = Vec::new();
+        for arg in &args[2..] {
+            if arg == "--json" {
+                json_mode = true;
+            } else if arg.starts_with("--") {
+                eprintln!("❌ Opción desconocida para 'check-config': {}", arg);
+                process::exit(1);
+            } else {
+                positional.push(arg.as_str());
+            }
+        }
+        if positional.len() != 2 {
+            eprintln!("Uso: nokymac check-config [--json] <dir_config> <stage>");
+            process::exit(1);
+        }
+        let cfg_dir = positional[0];
+        let stage = positional[1];
+        let mut fcap = match nokymac::stdlib::caps::FsCapData::new_sandbox(cfg_dir) {
+            Ok(c) => c,
+            Err(e) => {
+                let diag = Diagnostic::error("config", cfg_dir, e, None, None);
+                emit_diagnostic(&diag, json_mode);
+                process::exit(1);
+            }
+        };
+        fcap.read_only = true;
+
+        match nokymac::stdlib::config::load_and_validate_stage_config(&fcap, None, stage, true) {
+            Ok(cfg) => {
+                let diag = Diagnostic::ok(
+                    &format!("{}/{}.json", cfg_dir, stage),
+                    &format!(
+                        "Configuración del stage '{}' validada sin conflictos de tipos sobre default.json ({} secciones raíz).",
+                        cfg.stage,
+                        cfg.root.len()
+                    ),
+                );
+                emit_diagnostic(&diag, json_mode);
+                return;
+            }
+            Err(e) => {
+                let diag = Diagnostic::error(
+                    "config",
+                    &format!("{}/{}.json", cfg_dir, stage),
+                    e,
+                    None,
+                    None,
+                );
+                emit_diagnostic(&diag, json_mode);
+                process::exit(1);
+            }
+        }
     }
 
     if command == "doc" {

@@ -36,13 +36,8 @@ services:
       mongodb:
         condition: service_healthy
     environment:
-      PG_ENDPOINT: "postgres:5432"
-      PG_USER: "nokyma"
+      NOKYMA_STAGE: "prod"
       PG_PASS: "nokyma_secret_pg_password"
-      PG_DB: "petshop"
-      MONGO_ENDPOINT: "mongodb:27017"
-      MONGO_DB: "petshop_cqrs"
-      BIND_ADDR: "0.0.0.0:8080"
       API_SECRET: "nokyma-petshop-hmac-secret-2026"
     ports:
       - "8080:8080"

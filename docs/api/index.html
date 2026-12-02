@@ -138,7 +138,7 @@
   <div class="stats">
     <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST Descubiertos</div></div>
     <div class="stat-card"><div class="stat-num">19</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
-    <div class="stat-card"><div class="stat-num">114</div><div class="stat-label">Primitivas Nativas Stdlib</div></div>
+    <div class="stat-card"><div class="stat-num">121</div><div class="stat-label">Primitivas Nativas Stdlib</div></div>
     <div class="stat-card"><div class="stat-num">Zero-Trust</div><div class="stat-label">FsCap · NetCap · EnvCap · PgTx</div></div>
   </div>
   <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, endpoints REST, interfaces o capacidades (ej. PgTx, mongo_upsert_doc, /pets, PURE_COMPUTATION)..." />
@@ -379,9 +379,9 @@ fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -&gt; Int
   </div>
   <div class="card filterable">
     <h3><code>demo/pet_shop/server.nk</code></h3>
-    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[] mint=[EnvCap, MongoCap, NetCap, PgCap]</span></div>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[] mint=[ConfigCap, EnvCap, FsCap, MongoCap, NetCap, PgCap]</span></div>
     <pre># Nokyma AI Contract Header: demo/pet_shop/server.nk
-security_profile: CAPABILITY_GATED (required=[], minted=[EnvCap, MongoCap, NetCap, PgCap])
+security_profile: CAPABILITY_GATED (required=[], minted=[ConfigCap, EnvCap, FsCap, MongoCap, NetCap, PgCap])
 fn main() -&gt; String
 </pre>
   </div>
@@ -423,7 +423,7 @@ fn main() -&gt; String
   <h2 id="stdlib">3. Referencia de Librería Estándar y Capacidades</h2>
   <div class="card filterable">
     <h3>Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;"> Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.</div>
+    <div style="color:var(--muted);font-size:0.88rem;">Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.</div>
     <table>
       <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
       <tbody>
@@ -436,6 +436,22 @@ fn main() -&gt; String
         <tr class="filterable-row"><td><code>net_allows</code></td><td><code>fn net_allows(borrow NetCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
         <tr class="filterable-row"><td><code>env_sandbox</code></td><td><code>fn env_sandbox(List[String]) -&gt; EnvCap</code></td><td>Valor puro / inmutable</td></tr>
         <tr class="filterable-row"><td><code>env_get_or</code></td><td><code>fn env_get_or(borrow EnvCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Configuración Multi-Stage CI/CD (`ConfigCap`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;">Fusión jerárquica determinista (`default.json` + `&lt;stage&gt;.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).</div>
+    <table>
+      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>config_load</code></td><td><code>fn config_load(borrow FsCap, borrow EnvCap, String) -&gt; ConfigCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_stage</code></td><td><code>fn config_stage(borrow ConfigCap) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_has</code></td><td><code>fn config_has(borrow ConfigCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_str</code></td><td><code>fn config_str(borrow ConfigCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_int</code></td><td><code>fn config_int(borrow ConfigCap, String) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_float</code></td><td><code>fn config_float(borrow ConfigCap, String) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>config_bool</code></td><td><code>fn config_bool(borrow ConfigCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
       </tbody>
     </table>
   </div>
