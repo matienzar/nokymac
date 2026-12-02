@@ -208,7 +208,7 @@ pub fn render_portal_html(
             "  <div class=\"card filterable\">\n    <h3><code>{}</code></h3>\n    <div>{}</div>\n    <pre>{}</pre>\n  </div>\n",
             esc_html(&m.file),
             badge,
-            esc_html(&m.to_compact_text())
+            esc_html(&m.to_compact_text_with_docs())
         ));
     }
 

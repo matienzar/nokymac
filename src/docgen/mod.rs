@@ -1,9 +1,11 @@
+pub mod doctest;
 pub mod html;
 pub mod openapi;
 pub mod stdlib_doc;
 
 use crate::frontend::{lexer, parser};
 use crate::mcp::introspect::{inspect_program, ModuleManifest};
+use doctest::verify_file_doctests;
 use openapi::{
     collect_structs_from_program, extract_endpoints_from_program, render_openapi_json,
     RestEndpointDoc,
@@ -19,6 +21,7 @@ pub struct DocGenSummary {
     pub modules_documented: usize,
     pub endpoints_discovered: usize,
     pub stdlib_primitives: usize,
+    pub doctests_verified: usize,
 }
 
 fn collect_nk_files_sorted(target: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -44,8 +47,8 @@ fn collect_nk_files_sorted(target: &Path, out: &mut Vec<PathBuf>) -> Result<(), 
 
 fn render_modules_markdown(manifests: &[ModuleManifest], endpoints: &[RestEndpointDoc]) -> String {
     let mut md = String::new();
-    md.push_str("# Contratos de Módulos Nokyma (`.nk`) y API REST Autodescubierta\n\n");
-    md.push_str("> Generado automáticamente por `nokymac doc` a partir del AST verificado.\n\n");
+    md.push_str("# Contratos de Módulos Nokyma (`.nk`), Documentación `///` y API REST\n\n");
+    md.push_str("> Generado automáticamente por `nokymac doc` verificando mediante compilación todos los bloques de ejemplo ```` ```nokyma ````.\n\n");
 
     if !endpoints.is_empty() {
         md.push_str("## 1. Superficie HTTP/1.1 REST (PetShop CQRS + Outbox)\n\n");
@@ -70,7 +73,7 @@ fn render_modules_markdown(manifests: &[ModuleManifest], endpoints: &[RestEndpoi
         md.push('\n');
     }
 
-    md.push_str("## 2. Manifiestos AI-First por Módulo\n\n");
+    md.push_str("## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo\n\n");
     for m in manifests {
         let profile = if m.pure_computation {
             "`PURE_COMPUTATION` (cero capacidades de E/S)"
@@ -94,7 +97,7 @@ fn render_modules_markdown(manifests: &[ModuleManifest], endpoints: &[RestEndpoi
             ));
         }
         md.push_str("```nokyma\n");
-        md.push_str(&m.to_compact_text());
+        md.push_str(&m.to_compact_text_with_docs());
         md.push_str("```\n\n");
     }
 
@@ -106,15 +109,18 @@ fn render_index_readme(summary: &DocGenSummary) -> String {
         "# Documentación de API Autogenerada (`nokymac doc`)\n\n\
 Esta carpeta es generada de forma determinista por el propio compilador **`nokymac doc`** y publicada automáticamente mediante GitHub Actions.\n\n\
 ## Artefactos Incluidos\n\n\
-- [`index.html`](index.html) — Portal interactivo HTML (GitHub Pages) con buscador en tiempo real de primitivas, contratos y rutas REST.\n\
-- [`openapi.json`](openapi.json) — Especificación **OpenAPI 3.1.0** autodescubierta desde el AST de `demo/pet_shop/` ({} endpoints).\n\
+- [`index.html`](index.html) — Portal interactivo HTML (GitHub Pages) con buscador en tiempo real de primitivas, contratos, documentación `///` y rutas REST.\n\
+- [`openapi.json`](openapi.json) — Especificación **OpenAPI 3.1.0** con `components.schemas` tipados autodescubiertos desde el AST ({} endpoints).\n\
 - [`stdlib_reference.md`](stdlib_reference.md) — Referencia completa de la librería estándar ({} primitivas, capacidades Zero-Trust y tipos lineales Perceus).\n\
-- [`modules_reference.md`](modules_reference.md) — Manifiestos de contratos Liskov, tipos refinados y perfiles de capacidades de {} módulos `.nk`.\n\n\
+- [`modules_reference.md`](modules_reference.md) — Manifiestos de contratos Liskov, comentarios `///` y {} doctests compilados en {} módulos `.nk`.\n\n\
 ## Regeneración Local\n\n\
 ```bash\n\
 cargo run -- doc --out docs/api demo\n\
 ```\n",
-        summary.endpoints_discovered, summary.stdlib_primitives, summary.modules_documented
+        summary.endpoints_discovered,
+        summary.stdlib_primitives,
+        summary.doctests_verified,
+        summary.modules_documented
     )
 }
 
@@ -125,6 +131,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
     let mut manifests = Vec::with_capacity(nk_files.len());
     let mut endpoints = Vec::new();
     let mut known_structs = BTreeMap::new();
+    let mut doctests_verified = 0usize;
 
     for file in &nk_files {
         let display_name = file.to_string_lossy().replace('\\', "/");
@@ -136,6 +143,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
             .parse_program()
             .map_err(|e| format!("nokymac doc: error sintáctico en '{}': {}", display_name, e.message))?;
 
+        doctests_verified += verify_file_doctests(file, &prog)?;
         collect_structs_from_program(&prog, &mut known_structs);
         endpoints.extend(extract_endpoints_from_program(&display_name, &prog));
         manifests.push(inspect_program(&display_name, &prog));
@@ -157,6 +165,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         modules_documented: manifests.len(),
         endpoints_discovered: endpoints.len(),
         stdlib_primitives,
+        doctests_verified,
     };
     let readme_md = render_index_readme(&summary);
 

@@ -232,6 +232,7 @@ pub(crate) fn materialize_impl_method(
     contracts.extend(method.contracts.clone());
 
     FnDecl {
+        docs: method.docs.clone(),
         name: mangle_method_name(&imp.target_type, &method.name),
         params,
         return_type,

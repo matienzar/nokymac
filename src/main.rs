@@ -136,11 +136,12 @@ fn main() {
         match docgen::generate_api_docs(Path::new(&target_path), Path::new(&out_dir)) {
             Ok(summary) => {
                 println!(
-                    "✅ Documentación API generada en '{}': {} módulos, {} endpoints OpenAPI 3.1, {} primitivas stdlib.",
+                    "✅ Documentación API generada en '{}': {} módulos, {} endpoints OpenAPI 3.1, {} primitivas stdlib, {} doctests compilados.",
                     summary.out_dir.display(),
                     summary.modules_documented,
                     summary.endpoints_discovered,
-                    summary.stdlib_primitives
+                    summary.stdlib_primitives,
+                    summary.doctests_verified
                 );
                 return;
             }
@@ -157,6 +158,7 @@ fn main() {
     }
 
     let mut json_mode = false;
+    let mut with_docs = false;
     let mut use_ir_vm = false;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -165,6 +167,7 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--json" => json_mode = true,
+            "--with-docs" => with_docs = true,
             "--ir" => use_ir_vm = true,
             "--max-steps" => {
                 i += 1;
@@ -210,7 +213,7 @@ fn main() {
 
     if !matches!(command, "check" | "inspect" | "run" | "disasm") {
         eprintln!(
-            "❌ Comando desconocido: {}. Usa 'check', 'inspect', 'run', 'disasm' o 'mcp'.",
+            "❌ Comando desconocido: {}. Usa 'check', 'inspect', 'run', 'disasm', 'check-config', 'doc' o 'mcp'.",
             command
         );
         print_usage();
@@ -258,10 +261,11 @@ fn main() {
 
     if command == "inspect" {
         let manifest = mcp::inspect_program(&filename, &ast);
-        if json_mode {
-            println!("{}", manifest.to_json());
-        } else {
-            print!("{}", manifest.to_compact_text());
+        match (json_mode, with_docs) {
+            (true, false) => println!("{}", manifest.to_json()),
+            (true, true) => println!("{}", manifest.to_json_with_docs()),
+            (false, false) => print!("{}", manifest.to_compact_text()),
+            (false, true) => print!("{}", manifest.to_compact_text_with_docs()),
         }
         return;
     }

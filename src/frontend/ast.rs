@@ -26,12 +26,16 @@ pub enum TopLevelDecl {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InterfaceDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub methods: Vec<InterfaceMethod>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InterfaceMethod {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub params: Vec<Param>,
     pub return_type: Option<TypeExpr>,
@@ -40,6 +44,8 @@ pub struct InterfaceMethod {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImplDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub interface_name: Option<String>,
     pub target_type: String,
     pub methods: Vec<FnDecl>,
@@ -47,12 +53,16 @@ pub struct ImplDecl {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StructDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub fields: Vec<FieldDecl>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TypeDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub type_expr: TypeExpr,
     pub refinement: Option<Expr>,
@@ -103,6 +113,8 @@ pub enum ContractClause {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FnDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub params: Vec<Param>,
     pub return_type: Option<TypeExpr>,
@@ -112,6 +124,8 @@ pub struct FnDecl {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
     pub name: String,
     pub params: Vec<Param>,
     pub body: Block,

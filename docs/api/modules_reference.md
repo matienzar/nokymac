@@ -1,6 +1,6 @@
-# Contratos de Módulos Nokyma (`.nk`) y API REST Autodescubierta
+# Contratos de Módulos Nokyma (`.nk`), Documentación `///` y API REST
 
-> Generado automáticamente por `nokymac doc` a partir del AST verificado.
+> Generado automáticamente por `nokymac doc` verificando mediante compilación todos los bloques de ejemplo ```` ```nokyma ````.
 
 ## 1. Superficie HTTP/1.1 REST (PetShop CQRS + Outbox)
 
@@ -14,7 +14,7 @@
 | **`PUT`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
 | **`DELETE`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
 
-## 2. Manifiestos AI-First por Módulo
+## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo
 
 ### `demo/concurrent_pipeline.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
 
@@ -174,32 +174,61 @@ fn init_pg_schema(pg: PgCap) -> Bool
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/domain.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Precio estrictamente positivo para cualquier mascota registrada en el catálogo.
 type PrecioMascota = Float where value > 0
+/// Nombre no vacío verificado por contrato estático/dinámico.
 type NombreMascota = String where value.length > 0
+/// Entidad canónica del dominio PetShop compartida entre el modelo relacional (PG) y la vista CQRS (MongoDB).
+/// ```nokyma
+/// let m = Mascota { id: "pet-1", name: "Luna", category: "cat", price: 95.0, status: "available" }
+/// let canon = serializar_mascota_vista(m)
+/// ```
 struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
+/// Estructura estándar de error HTTP serializada sin escapes manuales mediante `http_json`.
 struct ApiError = { error: String }
+/// Estado de salud pública del microservicio (`GET /health`).
 struct HealthStatus = { ok: Bool, service: String }
+/// Resultado de drenar eventos pendientes del Transactional Outbox hacia MongoDB.
 struct OutboxFlushResult = { flushed: Int }
+/// Confirmación tipada de baja lógica/física de una mascota (`DELETE /pets/{id}`).
 struct DeletePetResult = { deleted: Bool, id: String }
+/// Acuse de apagado ordenado del servidor HTTP.
 struct ShutdownAck = { shutdown: Bool }
+/// Resultado algebraico (ADT sin excepciones) de cualquier comando de escritura sobre PostgreSQL.
 adt CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
+/// Contrato Liskov del almacén transaccional de escritura (PostgreSQL + Outbox).
 interface CommandStorePets {
+  /// Inserta o actualiza una mascota y registra su evento `PET_UPSERTED` en la misma `unique PgTx`.
   fn registrar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
     requires id.length > 0
+  /// Actualiza una mascota existente o revierte automáticamente la `unique PgTx` si no existe.
   fn actualizar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
     requires id.length > 0
+  /// Elimina una mascota y emite `PET_DELETED` en `outbox_events` de forma atómica.
   fn eliminar_mascota(self: borrow Self, id: String) -> CmdResult
     requires id.length > 0
 }
+/// Contrato Liskov del modelo de lectura desacoplado CQRS sobre MongoDB.
 interface QueryViewPets {
+  /// Recupera el documento proyectado en `pets_view` por su identificador `_id`.
   fn obtener_por_id(self: borrow Self, id: String) -> String
     requires id.length > 0
+  /// Devuelve el catálogo completo proyectado en MongoDB como array JSON canónico.
   fn listar_catalogo(self: borrow Self) -> String
 }
+/// Valida que un importe cumpla el tipo refinado `PrecioMascota` (`> 0.0`).
+/// ```nokyma
+/// let p = validar_precio_dominio(49.99)
+/// ```
 fn validar_precio_dominio(p: PrecioMascota) -> Float
   ensures result > 0
+/// Valida que un nombre cumpla el tipo refinado `NombreMascota` (`length > 0`).
+/// ```nokyma
+/// let nombre = validar_nombre_dominio("Kira")
+/// ```
 fn validar_nombre_dominio(n: NombreMascota) -> String
   ensures result.length > 0
+/// Serializa una `Mascota` a JSON RFC 8259 canónico (claves ordenadas alfabéticamente).
 fn serializar_mascota_vista(m: Mascota) -> String
 ```
 
@@ -237,8 +266,16 @@ fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/outbox_relay.nk
 security_profile: CAPABILITY_GATED (required=[MongoCap, PgCap], minted=[])
+/// Proyección de lectura CQRS respaldada por MongoDB 7 (`OP_MSG` + `BSON`).
 struct VistaMongoPets = { mongo: MongoCap }
 impl QueryViewPets for VistaMongoPets [obtener_por_id, listar_catalogo]
+/// Drena hasta 50 eventos no publicados de `outbox_events` en PostgreSQL y los proyecta
+/// de forma idempotente (`upsert` por `_id`) hacia MongoDB `pets_view`.
+/// ```nokyma
+/// fn sincronizar_lectura(pg: PgCap, mongo: MongoCap) -> Int {
+///     return procesar_outbox_batch(pg, mongo)
+/// }
+/// ```
 fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
   ensures result >= 0
 ```

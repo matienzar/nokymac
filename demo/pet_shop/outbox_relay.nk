@@ -1,22 +1,29 @@
-// Relay de Transactional Outbox (PostgreSQL -> MongoDB) y Modelo de Lectura CQRS (MongoDB 7)
-// Garantiza entrega idempotente (at-least-once con upsert por `_id`) hacia `pets_view`.
-
 import "domain.nk"
 
+/// Proyección de lectura CQRS respaldada por MongoDB 7 (`OP_MSG` + `BSON`).
 struct VistaMongoPets {
     mongo: MongoCap
 }
 
 impl QueryViewPets for VistaMongoPets {
+    /// Busca una mascota por `_id` en la colección `pets_view`.
     fn obtener_por_id(borrow self: Self, id: String) -> String {
         return mongo_find_one(self.mongo, "pets_view", id)
     }
 
+    /// Lista todos los documentos proyectados en `pets_view`.
     fn listar_catalogo(borrow self: Self) -> String {
         return mongo_find_all(self.mongo, "pets_view", "{}")
     }
 }
 
+/// Drena hasta 50 eventos no publicados de `outbox_events` en PostgreSQL y los proyecta
+/// de forma idempotente (`upsert` por `_id`) hacia MongoDB `pets_view`.
+/// ```nokyma
+/// fn sincronizar_lectura(pg: PgCap, mongo: MongoCap) -> Int {
+///     return procesar_outbox_batch(pg, mongo)
+/// }
+/// ```
 fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
     ensures result >= 0
 {
@@ -37,7 +44,7 @@ fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
             mongo_upsert_doc(mongo, "pets_view", agg_id, payload)
         } else {
             if ev_tipo == "PET_DELETED" {
-                let borrado = mongo_delete_one(mongo, "pets_view", agg_id)
+                let _ = mongo_delete_one(mongo, "pets_view", agg_id)
                 true
             } else {
                 false

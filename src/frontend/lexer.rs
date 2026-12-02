@@ -2,10 +2,19 @@ use logos::{Logos, Span};
 
 #[derive(Logos, Debug, PartialEq, Clone)]
 #[logos(skip r"[ \t\n\f]+")]
-#[logos(skip r"//[^\n]*")]
+#[logos(skip r"////+[^\n]*")]
+#[logos(skip r"//([^/\n][^\n]*)?")]
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
 
 pub enum Token {
+    /// Comentario de documentación estructurado (`/// ...`) asociado a declaraciones del AST.
+    #[regex(r"///([^/\n][^\n]*)?", |lex| {
+        let s = lex.slice();
+        let body = &s[3..];
+        body.strip_prefix(' ').unwrap_or(body).trim_end_matches('\r').to_string()
+    })]
+    DocComment(String),
+
     // Palabras clave
     #[token("import")] KwImport,
     #[token("interface")] KwInterface,

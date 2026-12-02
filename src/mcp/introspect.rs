@@ -34,6 +34,7 @@ pub struct ModuleManifest {
 
 #[derive(Debug, Clone)]
 pub struct InterfaceSummary {
+    pub docs: Vec<String>,
     pub name: String,
     pub methods: Vec<FunctionSummary>,
 }
@@ -47,6 +48,7 @@ pub struct ImplSummary {
 
 #[derive(Debug, Clone)]
 pub struct TypeSummary {
+    pub docs: Vec<String>,
     pub name: String,
     pub kind: String,
     pub detail: String,
@@ -55,6 +57,7 @@ pub struct TypeSummary {
 
 #[derive(Debug, Clone)]
 pub struct FunctionSummary {
+    pub docs: Vec<String>,
     pub name: String,
     pub is_task: bool,
     pub params: Vec<String>,
@@ -365,6 +368,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     .map(|f| format!("{}: {}", f.name, format_type_expr(&f.type_expr)))
                     .collect();
                 types.push(TypeSummary {
+                    docs: s.docs.clone(),
                     name: s.name.clone(),
                     kind: "struct".into(),
                     detail: format!("{{ {} }}", fs.join(", ")),
@@ -379,6 +383,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     _ => "alias",
                 };
                 types.push(TypeSummary {
+                    docs: t.docs.clone(),
                     name: t.name.clone(),
                     kind: kind.into(),
                     detail: format_type_expr(&t.type_expr),
@@ -392,6 +397,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                         summarize_params_and_caps(&m.params, m.return_type.as_ref(), &mut all_caps);
                     let (requires, ensures) = extract_contracts(&m.contracts);
                     m_summaries.push(FunctionSummary {
+                        docs: m.docs.clone(),
                         name: m.name.clone(),
                         is_task: false,
                         params,
@@ -402,6 +408,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     });
                 }
                 interfaces.push(InterfaceSummary {
+                    docs: iface.docs.clone(),
                     name: iface.name.clone(),
                     methods: m_summaries,
                 });
@@ -424,6 +431,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                 scan_block_minted_caps(&f.body, &mut minted_caps);
                 let (requires, ensures) = extract_contracts(&f.contracts);
                 functions.push(FunctionSummary {
+                    docs: f.docs.clone(),
                     name: f.name.clone(),
                     is_task: false,
                     params,
@@ -438,6 +446,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     summarize_params_and_caps(&t.params, None, &mut all_caps);
                 scan_block_minted_caps(&t.body, &mut minted_caps);
                 functions.push(FunctionSummary {
+                    docs: t.docs.clone(),
                     name: t.name.clone(),
                     is_task: true,
                     params,
@@ -467,7 +476,17 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
 }
 
 impl ModuleManifest {
+    /// Salida por defecto blindada contra *prompt-injection* (omite texto libre y comentarios).
     pub fn to_compact_text(&self) -> String {
+        self.render_compact_text(false)
+    }
+
+    /// Salida extendida con comentarios de documentación `///` para librerías auditadas.
+    pub fn to_compact_text_with_docs(&self) -> String {
+        self.render_compact_text(true)
+    }
+
+    fn render_compact_text(&self, include_docs: bool) -> String {
         let mut out = String::new();
         out.push_str(&format!("# Nokyma AI Contract Header: {}\n", self.file));
         if self.pure_computation {
@@ -481,14 +500,29 @@ impl ModuleManifest {
         }
 
         for t in &self.types {
+            if include_docs {
+                for d in &t.docs {
+                    out.push_str(&format!("/// {}\n", d));
+                }
+            }
             match &t.refinement {
                 Some(r) => out.push_str(&format!("type {} = {} where {}\n", t.name, t.detail, r)),
                 None => out.push_str(&format!("{} {} = {}\n", t.kind, t.name, t.detail)),
             }
         }
         for iface in &self.interfaces {
+            if include_docs {
+                for d in &iface.docs {
+                    out.push_str(&format!("/// {}\n", d));
+                }
+            }
             out.push_str(&format!("interface {} {{\n", iface.name));
             for m in &iface.methods {
+                if include_docs {
+                    for d in &m.docs {
+                        out.push_str(&format!("  /// {}\n", d));
+                    }
+                }
                 out.push_str(&format!(
                     "  fn {}({}) -> {}\n",
                     m.name,
@@ -520,6 +554,11 @@ impl ModuleManifest {
             }
         }
         for f in &self.functions {
+            if include_docs {
+                for d in &f.docs {
+                    out.push_str(&format!("/// {}\n", d));
+                }
+            }
             let kw = if f.is_task { "task" } else { "fn" };
             out.push_str(&format!(
                 "{} {}({}) -> {}\n",
@@ -539,6 +578,14 @@ impl ModuleManifest {
     }
 
     pub fn to_json(&self) -> String {
+        self.render_json(false)
+    }
+
+    pub fn to_json_with_docs(&self) -> String {
+        self.render_json(true)
+    }
+
+    fn render_json(&self, include_docs: bool) -> String {
         let caps = join_json_strs(&self.capabilities_required);
         let minted = join_json_strs(&self.capabilities_minted);
         let types_json: Vec<String> = self
@@ -549,9 +596,15 @@ impl ModuleManifest {
                     Some(r) => escape_json_str(r),
                     None => "null".into(),
                 };
+                let docs_field = if include_docs {
+                    format!(",\"docs\":[{}]", join_json_strs(&t.docs))
+                } else {
+                    String::new()
+                };
                 format!(
-                    "{{\"detail\":{},\"kind\":{},\"name\":{},\"refinement\":{}}}",
+                    "{{\"detail\":{}{},\"kind\":{},\"name\":{},\"refinement\":{}}}",
                     escape_json_str(&t.detail),
+                    docs_field,
                     escape_json_str(&t.kind),
                     escape_json_str(&t.name),
                     ref_j
@@ -563,9 +616,19 @@ impl ModuleManifest {
             .interfaces
             .iter()
             .map(|i| {
-                let ms: Vec<String> = i.methods.iter().map(fn_summary_to_json).collect();
+                let ms: Vec<String> = i
+                    .methods
+                    .iter()
+                    .map(|m| fn_summary_to_json(m, include_docs))
+                    .collect();
+                let docs_field = if include_docs {
+                    format!("\"docs\":[{}],", join_json_strs(&i.docs))
+                } else {
+                    String::new()
+                };
                 format!(
-                    "{{\"methods\":[{}],\"name\":{}}}",
+                    "{{{}\"methods\":[{}],\"name\":{}}}",
+                    docs_field,
                     ms.join(","),
                     escape_json_str(&i.name)
                 )
@@ -589,7 +652,11 @@ impl ModuleManifest {
             })
             .collect();
 
-        let fns_json: Vec<String> = self.functions.iter().map(fn_summary_to_json).collect();
+        let fns_json: Vec<String> = self
+            .functions
+            .iter()
+            .map(|f| fn_summary_to_json(f, include_docs))
+            .collect();
 
         format!(
             "{{\"capabilities_minted\":[{}],\"capabilities_required\":[{}],\"file\":{},\"functions\":[{}],\"implementations\":[{}],\"interfaces\":[{}],\"pure_computation\":{},\"types\":[{}]}}",
@@ -605,11 +672,17 @@ impl ModuleManifest {
     }
 }
 
-fn fn_summary_to_json(f: &FunctionSummary) -> String {
+fn fn_summary_to_json(f: &FunctionSummary, include_docs: bool) -> String {
     let kind = if f.is_task { "task" } else { "fn" };
+    let docs_field = if include_docs {
+        format!(",\"docs\":[{}]", join_json_strs(&f.docs))
+    } else {
+        String::new()
+    };
     format!(
-        "{{\"capabilities\":[{}],\"ensures\":[{}],\"kind\":{},\"name\":{},\"params\":[{}],\"requires\":[{}],\"return_type\":{}}}",
+        "{{\"capabilities\":[{}]{},\"ensures\":[{}],\"kind\":{},\"name\":{},\"params\":[{}],\"requires\":[{}],\"return_type\":{}}}",
         join_json_strs(&f.capabilities),
+        docs_field,
         join_json_strs(&f.ensures),
         escape_json_str(kind),
         escape_json_str(&f.name),

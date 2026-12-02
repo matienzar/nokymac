@@ -24,12 +24,25 @@ impl Parser {
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
         let mut declarations = Vec::new();
         while !self.is_at_end() {
-            declarations.push(self.parse_top_level_decl()?);
+            let docs = self.collect_doc_comments();
+            if self.is_at_end() {
+                break;
+            }
+            declarations.push(self.parse_top_level_decl(docs)?);
         }
         Ok(Program { declarations })
     }
 
-    fn parse_top_level_decl(&mut self) -> Result<Spanned<TopLevelDecl>, ParseError> {
+    pub(super) fn collect_doc_comments(&mut self) -> Vec<String> {
+        let mut docs = Vec::new();
+        while let Some(Token::DocComment(line)) = self.peek_token() {
+            self.advance();
+            docs.push(line);
+        }
+        docs
+    }
+
+    fn parse_top_level_decl(&mut self, docs: Vec<String>) -> Result<Spanned<TopLevelDecl>, ParseError> {
         let start = self.current_span().start;
         match self.peek_token() {
             Some(Token::KwImport) => Ok(Spanned {
@@ -37,27 +50,27 @@ impl Parser {
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwInterface) => Ok(Spanned {
-                node: TopLevelDecl::Interface(self.parse_interface_decl()?),
+                node: TopLevelDecl::Interface(self.parse_interface_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwImpl) => Ok(Spanned {
-                node: TopLevelDecl::Impl(self.parse_impl_decl()?),
+                node: TopLevelDecl::Impl(self.parse_impl_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwType) => Ok(Spanned {
-                node: TopLevelDecl::Type(self.parse_type_decl()?),
+                node: TopLevelDecl::Type(self.parse_type_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwFn) => Ok(Spanned {
-                node: TopLevelDecl::Fn(self.parse_fn_decl()?),
+                node: TopLevelDecl::Fn(self.parse_fn_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwTask) => Ok(Spanned {
-                node: TopLevelDecl::Task(self.parse_task_decl()?),
+                node: TopLevelDecl::Task(self.parse_task_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             Some(Token::KwStruct) => Ok(Spanned {
-                node: TopLevelDecl::Struct(self.parse_struct_decl()?),
+                node: TopLevelDecl::Struct(self.parse_struct_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             _ => Err(ParseError {

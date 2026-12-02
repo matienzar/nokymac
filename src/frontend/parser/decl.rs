@@ -16,13 +16,17 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_struct_decl(&mut self) -> Result<StructDecl, ParseError> {
+    pub(super) fn parse_struct_decl(&mut self, docs: Vec<String>) -> Result<StructDecl, ParseError> {
         self.expect(Token::KwStruct)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LBrace)?;
 
         let mut fields = Vec::new();
         while !self.check(Token::RBrace) && !self.is_at_end() {
+            let _ = self.collect_doc_comments();
+            if self.check(Token::RBrace) {
+                break;
+            }
             let field_name = self.expect_identifier()?;
             self.expect(Token::Colon)?;
             let type_expr = self.parse_type_expr()?;
@@ -36,10 +40,10 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-        Ok(StructDecl { name, fields })
+        Ok(StructDecl { docs, name, fields })
     }
 
-    pub(super) fn parse_type_decl(&mut self) -> Result<TypeDecl, ParseError> {
+    pub(super) fn parse_type_decl(&mut self, docs: Vec<String>) -> Result<TypeDecl, ParseError> {
         self.expect(Token::KwType)?;
         let name = self.expect_identifier()?;
         self.expect(Token::Assign)?;
@@ -50,6 +54,7 @@ impl Parser {
             None
         };
         Ok(TypeDecl {
+            docs,
             name,
             type_expr,
             refinement,
@@ -61,6 +66,7 @@ impl Parser {
             self.expect(Token::LBrace)?;
             let mut fields = Vec::new();
             while !self.check(Token::RBrace) && !self.is_at_end() {
+                let _ = self.collect_doc_comments();
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
                 let type_expr = self.parse_type_expr()?;
@@ -135,21 +141,29 @@ impl Parser {
         Ok(Variant { name, parameters })
     }
 
-    pub(super) fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ParseError> {
+    pub(super) fn parse_interface_decl(&mut self, docs: Vec<String>) -> Result<InterfaceDecl, ParseError> {
         self.expect(Token::KwInterface)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LBrace)?;
 
         let mut methods = Vec::new();
         while !self.check(Token::RBrace) && !self.is_at_end() {
-            methods.push(self.parse_interface_method()?);
+            let m_docs = self.collect_doc_comments();
+            if self.check(Token::RBrace) {
+                break;
+            }
+            methods.push(self.parse_interface_method(m_docs)?);
         }
 
         self.expect(Token::RBrace)?;
-        Ok(InterfaceDecl { name, methods })
+        Ok(InterfaceDecl {
+            docs,
+            name,
+            methods,
+        })
     }
 
-    fn parse_interface_method(&mut self) -> Result<InterfaceMethod, ParseError> {
+    fn parse_interface_method(&mut self, docs: Vec<String>) -> Result<InterfaceMethod, ParseError> {
         self.expect(Token::KwFn)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LParen)?;
@@ -178,6 +192,7 @@ impl Parser {
         }
 
         Ok(InterfaceMethod {
+            docs,
             name,
             params,
             return_type,
@@ -185,7 +200,7 @@ impl Parser {
         })
     }
 
-    pub(super) fn parse_impl_decl(&mut self) -> Result<ImplDecl, ParseError> {
+    pub(super) fn parse_impl_decl(&mut self, docs: Vec<String>) -> Result<ImplDecl, ParseError> {
         self.expect(Token::KwImpl)?;
         let first_ident = self.expect_identifier()?;
         let (interface_name, target_type) = if self.match_token(Token::KwFor) {
@@ -198,18 +213,23 @@ impl Parser {
         self.expect(Token::LBrace)?;
         let mut methods = Vec::new();
         while !self.check(Token::RBrace) && !self.is_at_end() {
-            methods.push(self.parse_fn_decl()?);
+            let m_docs = self.collect_doc_comments();
+            if self.check(Token::RBrace) {
+                break;
+            }
+            methods.push(self.parse_fn_decl(m_docs)?);
         }
         self.expect(Token::RBrace)?;
 
         Ok(ImplDecl {
+            docs,
             interface_name,
             target_type,
             methods,
         })
     }
 
-    pub(super) fn parse_fn_decl(&mut self) -> Result<FnDecl, ParseError> {
+    pub(super) fn parse_fn_decl(&mut self, docs: Vec<String>) -> Result<FnDecl, ParseError> {
         self.expect(Token::KwFn)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LParen)?;
@@ -238,6 +258,7 @@ impl Parser {
         }
 
         Ok(FnDecl {
+            docs,
             name,
             params,
             return_type,
@@ -246,7 +267,7 @@ impl Parser {
         })
     }
 
-    pub(super) fn parse_task_decl(&mut self) -> Result<TaskDecl, ParseError> {
+    pub(super) fn parse_task_decl(&mut self, docs: Vec<String>) -> Result<TaskDecl, ParseError> {
         self.expect(Token::KwTask)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LParen)?;
@@ -259,6 +280,7 @@ impl Parser {
         }
         self.expect(Token::RParen)?;
         Ok(TaskDecl {
+            docs,
             name,
             params,
             body: self.parse_block()?,
