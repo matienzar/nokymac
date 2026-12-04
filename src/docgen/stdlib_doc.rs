@@ -41,10 +41,12 @@ fn categorize_fn(name: &str) -> &'static str {
             | "env_get_or"
     ) {
         "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)"
-    } else if matches!(
-        name,
-        "sha256" | "hmac_sha256" | "constant_time_eq" | "seal_envelope" | "verify_envelope"
-    ) {
+    } else if name.starts_with("ed25519_")
+        || matches!(
+            name,
+            "sha256" | "hmac_sha256" | "constant_time_eq" | "seal_envelope" | "verify_envelope"
+        )
+    {
         "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)"
     } else if name.starts_with("matrix_") {
         "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)"

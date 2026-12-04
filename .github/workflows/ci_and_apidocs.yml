@@ -74,6 +74,12 @@ jobs:
           cargo run --locked -- check-config demo/pet_shop/config staging
           cargo run --locked -- check-config demo/pet_shop/config prod
 
+      - name: Verify Native AOT (-O3 SIMD) & Ed25519 Signed Package Policy
+        run: |
+          cargo run --locked -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+          cargo run --locked -- build --native -o /tmp/cotizador_ci demo/signed_packages/app/main.nk
+          /tmp/cotizador_ci
+
       - name: Verify docs/api is deterministic and up-to-date
         run: |
           cargo run --locked -- doc --out docs/api demo

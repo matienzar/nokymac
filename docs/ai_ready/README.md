@@ -38,14 +38,20 @@ cargo run --quiet -- run --ir <path/to/file.nk>
 # Inspect compiled bytecode (verify PERCEUS_DUP/DROP, MOVE_VAR, ASSERT, SPAWN, SYNC)
 cargo run --quiet -- disasm <path/to/file.nk>
 
+# Compile Perceus-optimized Nokyma IR to native ELF executable (-O3 SIMD)
+cargo run --quiet -- build --native -o /tmp/app_bin <path/to/file.nk>
+
+# Sign or verify multi-agent packages with Ed25519 + canonical AST SHA-256 + capability policy
+cargo run --quiet -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+
 # Verify all /// .nk doctests & generate HTML Portal, OpenAPI 3.1, Markdown & LLM JSONL Corpus
 cargo run --quiet -- doc --out docs/api demo
 
 # Launch official Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
 cargo run --quiet -- mcp
 
-# Full compiler, Rustdoc doctest & runtime regression suite (19 integration suites + 7 Rust doctests)
-cargo test
+# Full Cargo Workspace regression suite (11 crates, 22 integration suites + 7 Rust doctests)
+REQUIRE_DB_TESTS=1 cargo test --workspace
 ```
 
 ---

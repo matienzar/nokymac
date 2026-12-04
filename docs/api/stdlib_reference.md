@@ -280,6 +280,39 @@ fn demo_verify(sobre: String) -> String {
 }
 ```
 
+#### `fn ed25519_public_key(semilla_privada_hex: String) -> String`
+
+- **Descripción:** Deriva la clave pública Ed25519 (RFC 8032, 64 hex chars) desde una semilla privada de 32 bytes.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_ed_pub(seed_hex: String) -> String {
+    return ed25519_public_key(seed_hex)
+}
+```
+
+#### `fn ed25519_sign(semilla_privada_hex: String, mensaje: String) -> String`
+
+- **Descripción:** Genera una firma asimétrica determinista Ed25519 (RFC 8032, 128 hex chars) sin requerir secreto compartido en los verificadores.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_ed_sign(seed_hex: String, msg: String) -> String {
+    return ed25519_sign(seed_hex, msg)
+}
+```
+
+#### `fn ed25519_verify(clave_publica_hex: String, mensaje: String, firma_hex: String) -> Bool`
+
+- **Descripción:** Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -> Bool {
+    return ed25519_verify(pub_hex, msg, sig_hex)
+}
+```
+
 ### PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)
 
 Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.

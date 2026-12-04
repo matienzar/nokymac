@@ -169,5 +169,11 @@ Matrices `f64` en orden fila-mayor sobre `Arc<Vec<f64>>`. Cuando Perceus pasa un
 
 ## 17. Ergonomía Empresarial Fase 3: `let _ =`, `ConfigCap` Multi-Stage y Doctests `///`
 - **Descarte explícito seguro (`let _ = expr`):** descarta el retorno de expresiones no lineales evitando variables muertas, pero **rechaza en compilación** cualquier intento de descartar un recurso `unique` (`PgTx`, `KvTx`, `HttpReply`, `QueueMsg`, `Matrix`).
-- **Configuración Multi-Stage CI/CD (`ConfigCap`):** `config_load(fs, dir, stage, env)` fusiona `default.json` + `<stage>.json` + overrides `NOKYMA_CFG__*` autorizados en `EnvCap`, con accesores tipados `config_stage`, `config_has`, `config_str`, `config_int`, `config_float`, `config_bool` y validación previa en CI mediante `nokymac check-config <dir> <stage>`.
+- **Configuración Multi-Stage CI/CD (`ConfigCap`):** `config_load(fs, env, stage)` fusiona `default.json` + `<stage>.json` + overrides `NOKYMA_CFG__*` autorizados en `EnvCap`, con accesores tipados `config_stage`, `config_has`, `config_str`, `config_int`, `config_float`, `config_bool` y validación previa en CI mediante `nokymac check-config <dir> <stage>`.
 - **Doc-Comments Ejecutables (`///`):** comentarios estructurados sobre funciones, interfaces, tipos y structs cuyos bloques ```` ```nokyma ```` se compilan y verifican estáticamente durante `nokymac doc`.
+
+## 18. Fase 4: Compilación Nativa AOT (`-O3` SIMD), `Ed25519` y Paquetes Firmados Zero-Trust
+- **Firmas Asimétricas `Ed25519` (RFC 8032):** `ed25519_public_key(seed_hex)`, `ed25519_sign(seed_hex, msg)` y `ed25519_verify(pub_hex, msg, sig_hex) -> Bool`.
+- **Compilación Nativa Ahead-of-Time (`nokymac build --native`):** traduce `Nokyma IR` + Perceus a código máquina nativo (`-O3 -march=native`) con especialización escalar sin boxing y reutilización *in-place* de `Matrix` SIMD.
+- **Políticas Declarativas de Paquetes (`nokyma.pkg.json` + `nokyma.policy.json`):** `nokymac pkg sign` ancla la firma Ed25519 al hash canónico del AST (`ast_sha256`), y el cargador de módulos verifica automáticamente firma, integridad AST y techo `allow_caps` (`["PURE_COMPUTATION"]` o subconjunto explícito) en cada `import` externo.
+

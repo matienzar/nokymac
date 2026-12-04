@@ -865,4 +865,22 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         summary: "Ejecuta un `SELECT` parametrizado dentro de `borrow PgTx` devolviendo `JsonDoc` directo en memoria sin pasar por texto JSON.",
         example: "fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {\n    let filas = pg_tx_query_doc(tx, \"SELECT id FROM pets WHERE id = $1\", [\"pet-1\"])\n    return jdoc_len(filas)\n}",
     },
+    PrimitiveDocMeta {
+        name: "ed25519_public_key",
+        param_names: &["semilla_privada_hex"],
+        summary: "Deriva la clave pública Ed25519 (RFC 8032, 64 hex chars) desde una semilla privada de 32 bytes.",
+        example: "fn demo_ed_pub(seed_hex: String) -> String {\n    return ed25519_public_key(seed_hex)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "ed25519_sign",
+        param_names: &["semilla_privada_hex", "mensaje"],
+        summary: "Genera una firma asimétrica determinista Ed25519 (RFC 8032, 128 hex chars) sin requerir secreto compartido en los verificadores.",
+        example: "fn demo_ed_sign(seed_hex: String, msg: String) -> String {\n    return ed25519_sign(seed_hex, msg)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "ed25519_verify",
+        param_names: &["clave_publica_hex", "mensaje", "firma_hex"],
+        summary: "Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.",
+        example: "fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -> Bool {\n    return ed25519_verify(pub_hex, msg, sig_hex)\n}",
+    },
 ];

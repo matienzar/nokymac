@@ -43,7 +43,7 @@ Available globally without `import` (must be matched exhaustively with `match`):
 
 ---
 
-## 3. Complete Stdlib Signature Reference (138 Primitives)
+## 3. Complete Stdlib Signature Reference (141 Primitives)
 
 ### Core, Strings & Channels
 - `print(T) -> Unit`, `to_string(T) -> String`, `json_stringify(T) -> String`
@@ -51,13 +51,14 @@ Available globally without `import` (must be matched exhaustively with `match`):
 - `str_starts_with(String, String) -> Bool`, `str_slice(String, Int, Int) -> String`
 - `channel() -> Channel[T]`, `send(Channel[T], T) -> Unit`, `recv(Channel[T]) -> T`
 
-### Capabilities, Multi-Stage CI/CD Config (`ConfigCap`) & Security (`HMAC-SHA256`)
+### Capabilities, Multi-Stage CI/CD Config (`ConfigCap`) & Security (`HMAC-SHA256` / `Ed25519`)
 - `fs_sandbox(String) -> FsCap`, `fs_narrow(borrow FsCap, String) -> FsCap`, `fs_readonly(borrow FsCap) -> FsCap`, `fs_is_readonly(borrow FsCap) -> Bool`
 - `net_sandbox(List[String]) -> NetCap` (supports `"host:port"` and `"host:*"`), `net_narrow(borrow NetCap, List[String]) -> NetCap`, `net_allows(borrow NetCap, String) -> Bool`
 - `env_sandbox(List[String]) -> EnvCap`, `env_get_or(borrow EnvCap, String, String) -> String`
-- `config_load(borrow FsCap, dir: String, stage: String, borrow EnvCap) -> ConfigCap` (`default.json` + `<stage>.json` + `NOKYMA_CFG__*`)
+- `config_load(borrow FsCap, borrow EnvCap, stage: String) -> ConfigCap` (`default.json` + `<stage>.json` + `NOKYMA_CFG__*`)
 - `config_stage(borrow ConfigCap) -> String`, `config_has(borrow ConfigCap, path: String) -> Bool`, `config_str(borrow ConfigCap, path: String) -> String`, `config_int(...) -> Int`, `config_float(...) -> Float`, `config_bool(...) -> Bool`
 - `sha256(String) -> String`, `hmac_sha256(String, String) -> String`, `constant_time_eq(String, String) -> Bool`
+- `ed25519_public_key(seed_hex: String) -> String`, `ed25519_sign(seed_hex: String, msg: String) -> String`, `ed25519_verify(pub_hex: String, msg: String, sig_hex: String) -> Bool`
 - `seal_envelope(secret: String, sender: String, seq: Int, payload: String) -> String` (`secret.length >= 8`)
 - `verify_envelope(secret: String, raw: String, min_seq: Int) -> EnvelopeResult`
 

@@ -79,6 +79,7 @@ pub mod codegen;
 pub mod diagnostics;
 pub mod docgen;
 pub mod mcp;
+pub mod pkg;
 pub mod stdlib;
 
 /// Análisis léxico, carga de módulos `import` y árbol sintáctico abstracto (AST).

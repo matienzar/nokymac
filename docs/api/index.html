@@ -139,8 +139,8 @@
 <main class="container">
   <div class="stats">
     <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST + Schemas</div></div>
-    <div class="stat-card"><div class="stat-num">21</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
-    <div class="stat-card"><div class="stat-num">138</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
+    <div class="stat-card"><div class="stat-num">23</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
+    <div class="stat-card"><div class="stat-num">141</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
     <div class="stat-card"><div class="stat-num">SFT / RAG</div><div class="stat-label">llms-full.txt &amp; JSONL Ready</div></div>
   </div>
   <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, parámetros, ejemplos, endpoints REST o capacidades (ej. pg_begin, ConfigCap, http_json, /pets, PURE_COMPUTATION)..." />
@@ -475,6 +475,29 @@ fn main() -&gt; String
 </pre>
   </div>
   <div class="card filterable">
+    <h3><code>demo/signed_packages/app/main.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/signed_packages/app/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Consumidor protegido por `nokyma.policy.json`: el compilador verifica firma Ed25519,
+/// hash canónico del AST y ausencia total de capacidades (`PURE_COMPUTATION`) antes de compilar.
+fn main() -&gt; String
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/signed_packages/vendor/pure_pricing/lib.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/signed_packages/vendor/pure_pricing/lib.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Paquete oficial de cálculo de tarifas (`PURE_COMPUTATION` garantizado por firma Ed25519).
+type ImportePositivo = Float where value &gt; 0
+/// Aplica descuento por volumen e impuesto estándar devolviendo el total redondeado.
+fn cotizar_pedido(base: ImportePositivo, unidades: Int) -&gt; Float
+  requires unidades &gt; 0
+  ensures result &gt; 0
+</pre>
+  </div>
+  <div class="card filterable">
     <h3><code>demo/transactional_pet_shop/main.nk</code></h3>
     <div><span class="badge badge-cap">CAPABILITY_GATED: req=[KvStore] mint=[KvStore]</span></div>
     <pre># Nokyma AI Contract Header: demo/transactional_pet_shop/main.nk
@@ -578,6 +601,15 @@ fn main() -&gt; String
         EnvelopeResult::Rejected(err) =&gt; &quot;ERR:&quot; + err,
     }
 }</pre></details></td><td><div>Verifica autenticidad HMAC y que `seq &gt;= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn ed25519_public_key(semilla_privada_hex: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_ed_pub(seed_hex: String) -&gt; String {
+    return ed25519_public_key(seed_hex)
+}</pre></details></td><td><div>Deriva la clave pública Ed25519 (RFC 8032, 64 hex chars) desde una semilla privada de 32 bytes.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn ed25519_sign(semilla_privada_hex: String, mensaje: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_ed_sign(seed_hex: String, msg: String) -&gt; String {
+    return ed25519_sign(seed_hex, msg)
+}</pre></details></td><td><div>Genera una firma asimétrica determinista Ed25519 (RFC 8032, 128 hex chars) sin requerir secreto compartido en los verificadores.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn ed25519_verify(clave_publica_hex: String, mensaje: String, firma_hex: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -&gt; Bool {
+    return ed25519_verify(pub_hex, msg, sig_hex)
+}</pre></details></td><td><div>Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
       </tbody>
     </table>
   </div>

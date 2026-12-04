@@ -344,6 +344,29 @@ task agente_intruso_mitm(bus: Channel[String], paquete_interceptado: String) -> 
 fn main() -> String
 ```
 
+### `demo/signed_packages/app/main.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/signed_packages/app/main.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Consumidor protegido por `nokyma.policy.json`: el compilador verifica firma Ed25519,
+/// hash canónico del AST y ausencia total de capacidades (`PURE_COMPUTATION`) antes de compilar.
+fn main() -> String
+```
+
+### `demo/signed_packages/vendor/pure_pricing/lib.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/signed_packages/vendor/pure_pricing/lib.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Paquete oficial de cálculo de tarifas (`PURE_COMPUTATION` garantizado por firma Ed25519).
+type ImportePositivo = Float where value > 0
+/// Aplica descuento por volumen e impuesto estándar devolviendo el total redondeado.
+fn cotizar_pedido(base: ImportePositivo, unidades: Int) -> Float
+  requires unidades > 0
+  ensures result > 0
+```
+
 ### `demo/transactional_pet_shop/main.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `KvStore`

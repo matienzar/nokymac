@@ -17,8 +17,148 @@ fn print_usage() {
     eprintln!("  build [--native] [--emit-c] [-o <bin>] <archivo.nk>: Compila Nokyma IR + Perceus a binario nativo AOT (-O3 SIMD).");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
     eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
+    eprintln!("  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk.");
     eprintln!("  doc [--out <dir>] [<ruta_nk_o_dir>]                : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
     eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
+}
+
+fn handle_pkg_subcommand(args: &[String]) {
+    let Some(sub) = args.first().map(|s| s.as_str()) else {
+        eprintln!("Uso: nokymac pkg <keygen | sign | verify> ...");
+        process::exit(1);
+    };
+    match sub {
+        "keygen" => {
+            let mut seed_opt: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                if args[i] == "--seed" {
+                    i += 1;
+                    seed_opt = args.get(i).cloned();
+                }
+                i += 1;
+            }
+            match nokymac::pkg::generate_ed25519_keypair(seed_opt.as_deref()) {
+                Ok((sk, pk)) => {
+                    println!("{{\"public_key\":\"{}\",\"secret_key\":\"{}\"}}", pk, sk);
+                }
+                Err(e) => {
+                    eprintln!("❌ Error generando claves Ed25519: {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        "sign" => {
+            let mut entry: Option<String> = None;
+            let mut name = String::from("unnamed-pkg");
+            let mut version = String::from("0.1.0");
+            let mut key: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--name" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            name = v.clone();
+                        }
+                    }
+                    "--version" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            version = v.clone();
+                        }
+                    }
+                    "--key" => {
+                        i += 1;
+                        key = args.get(i).cloned();
+                    }
+                    p if !p.starts_with('-') => entry = Some(p.to_string()),
+                    other => {
+                        eprintln!("❌ Opción desconocida en 'pkg sign': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            let (Some(entry_file), Some(seed_hex)) = (entry, key) else {
+                eprintln!("Uso: nokymac pkg sign <entry.nk> --name <pkg> --version <ver> --key <secret_hex>");
+                process::exit(1);
+            };
+            match nokymac::pkg::sign_package_ed25519(
+                Path::new(&entry_file),
+                &name,
+                &version,
+                &seed_hex,
+            ) {
+                Ok(m) => {
+                    println!(
+                        "✅ Paquete '{}@{}' firmado con Ed25519 (ast_sha256={}, pure={}).",
+                        m.name, m.version, m.ast_sha256, m.pure_computation
+                    );
+                }
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        "verify" => {
+            let mut entry: Option<String> = None;
+            let mut pubkey: Option<String> = None;
+            let mut allow_caps: Option<Vec<String>> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--pubkey" => {
+                        i += 1;
+                        pubkey = args.get(i).cloned();
+                    }
+                    "--allow-caps" => {
+                        i += 1;
+                        if let Some(csv) = args.get(i) {
+                            allow_caps = Some(
+                                csv.split(',')
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    p if !p.starts_with('-') => entry = Some(p.to_string()),
+                    other => {
+                        eprintln!("❌ Opción desconocida en 'pkg verify': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            let Some(entry_file) = entry else {
+                eprintln!("Uso: nokymac pkg verify <entry.nk> [--pubkey <hex>] [--allow-caps PURE_COMPUTATION|Cap1,Cap2]");
+                process::exit(1);
+            };
+            match nokymac::pkg::verify_package_entry(
+                Path::new(&entry_file),
+                pubkey.as_deref(),
+                None,
+                allow_caps.as_deref(),
+            ) {
+                Ok(m) => {
+                    println!(
+                        "✅ Paquete '{}@{}' verificado criptográficamente (pubkey={}, ast_sha256={}, pure={}).",
+                        m.name, m.version, m.pubkey, m.ast_sha256, m.pure_computation
+                    );
+                }
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        other => {
+            eprintln!("❌ Subcomando 'pkg' desconocido: {}", other);
+            process::exit(1);
+        }
+    }
 }
 
 fn emit_diagnostic(diag: &Diagnostic, json_mode: bool) {
@@ -39,6 +179,10 @@ fn main() {
     }
 
     let command = args[1].as_str();
+    if command == "pkg" {
+        handle_pkg_subcommand(&args[2..]);
+        return;
+    }
     if command == "mcp" {
         if let Err(e) = mcp::run_stdio_server() {
             eprintln!("❌ Error en servidor MCP: {}", e);

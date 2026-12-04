@@ -1,7 +1,22 @@
+pub use nokyma_sec::ed25519::{
+    ed25519_public_from_seed, ed25519_sign_bytes, ed25519_verify_bytes, sha512_bytes,
+};
 pub use nokyma_sec::envelope::{seal_envelope_str, verify_envelope_str, EnvelopeOutcome};
 
 use crate::runtime::vm::Value;
-use nokyma_sec::{bytes_to_hex, constant_time_eq_bytes, hmac_sha256_bytes, sha256_bytes};
+use nokyma_sec::{bytes_to_hex, constant_time_eq_bytes, hex_to_bytes, hmac_sha256_bytes, sha256_bytes};
+
+fn parse_32_hex(hex: &str, label: &str) -> Result<[u8; 32], String> {
+    let raw = hex_to_bytes(hex).map_err(|e| format!("{}: {}", label, e))?;
+    raw.try_into()
+        .map_err(|_| format!("{}: se esperaban 32 bytes (64 hex chars)", label))
+}
+
+fn parse_64_hex(hex: &str, label: &str) -> Result<[u8; 64], String> {
+    let raw = hex_to_bytes(hex).map_err(|e| format!("{}: {}", label, e))?;
+    raw.try_into()
+        .map_err(|_| format!("{}: se esperaban 64 bytes (128 hex chars)", label))
+}
 
 pub fn verify_envelope_val(secret: &str, raw: &str, min_seq: i64) -> Value {
     match verify_envelope_str(secret, raw, min_seq) {
@@ -58,6 +73,33 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
                 Some(Value::Int(min_seq)),
             ) => Ok(verify_envelope_val(secret, raw, *min_seq)),
             _ => Err("verify_envelope espera (String, String, Int)".into()),
+        }),
+        "ed25519_public_key" => Some(match args.first() {
+            Some(Value::String(seed_hex)) => parse_32_hex(seed_hex, "ed25519_public_key")
+                .map(|seed| Value::String(bytes_to_hex(&ed25519_public_from_seed(&seed)))),
+            _ => Err("ed25519_public_key espera (String)".into()),
+        }),
+        "ed25519_sign" => Some(match (args.first(), args.get(1)) {
+            (Some(Value::String(seed_hex)), Some(Value::String(msg))) => {
+                parse_32_hex(seed_hex, "ed25519_sign").map(|seed| {
+                    Value::String(bytes_to_hex(&ed25519_sign_bytes(&seed, msg.as_bytes())))
+                })
+            }
+            _ => Err("ed25519_sign espera (String, String)".into()),
+        }),
+        "ed25519_verify" => Some(match (args.first(), args.get(1), args.get(2)) {
+            (
+                Some(Value::String(pub_hex)),
+                Some(Value::String(msg)),
+                Some(Value::String(sig_hex)),
+            ) => match (
+                parse_32_hex(pub_hex, "ed25519_verify(pubkey)"),
+                parse_64_hex(sig_hex, "ed25519_verify(sig)"),
+            ) {
+                (Ok(pk), Ok(sig)) => Ok(Value::Bool(ed25519_verify_bytes(&pk, msg.as_bytes(), &sig))),
+                _ => Ok(Value::Bool(false)),
+            },
+            _ => Err("ed25519_verify espera (String, String, String)".into()),
         }),
         _ => None,
     }

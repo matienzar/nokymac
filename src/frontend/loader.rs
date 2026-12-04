@@ -1,5 +1,6 @@
 use crate::frontend::ast::{Program, Span, Spanned, TopLevelDecl};
 use crate::frontend::{lexer, parser};
+use crate::pkg::policy::ProjectPolicy;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,15 +14,37 @@ pub struct LoadError {
     pub span: Option<Span>,
 }
 
-/// Carga un archivo `.nk` resolviendo de forma determinista todos los `import "ruta.nk"`
-/// relativos al archivo que los declara, evitando duplicados y detectando ciclos.
+/// Carga un programa `.nk` aplicando automáticamente `nokyma.policy.json` (si existe junto a `entry_path`)
+/// para verificar firmas Ed25519/HMAC, hash canónico AST y techo de capacidades en cada `import` externo.
 pub fn load_program_from_file(entry_path: &Path) -> Result<(Program, String), LoadError> {
+    let policy = ProjectPolicy::load_for_entry(entry_path).map_err(|msg| LoadError {
+        file: entry_path.to_path_buf(),
+        phase: "pkg_policy",
+        message: msg,
+        source: None,
+        span: None,
+    })?;
+
+    load_with_optional_policy(entry_path, policy.as_ref())
+}
+
+/// Carga un archivo `.nk` y sus imports internos sin evaluar una política externa (usado por `pkg sign`/`verify`).
+pub fn load_program_raw_no_policy(entry_path: &Path) -> Result<(Program, String), LoadError> {
+    load_with_optional_policy(entry_path, None)
+}
+
+fn load_with_optional_policy(
+    entry_path: &Path,
+    policy: Option<&ProjectPolicy>,
+) -> Result<(Program, String), LoadError> {
     let mut loaded = HashSet::new();
     let mut in_progress = HashSet::new();
     let mut merged_decls: Vec<Spanned<TopLevelDecl>> = Vec::new();
 
     let entry_source = load_recursive(
         entry_path,
+        policy,
+        true,
         &mut loaded,
         &mut in_progress,
         &mut merged_decls,
@@ -37,6 +60,8 @@ pub fn load_program_from_file(entry_path: &Path) -> Result<(Program, String), Lo
 
 fn load_recursive(
     path: &Path,
+    policy: Option<&ProjectPolicy>,
+    is_root: bool,
     loaded: &mut HashSet<PathBuf>,
     in_progress: &mut HashSet<PathBuf>,
     merged_decls: &mut Vec<Spanned<TopLevelDecl>>,
@@ -48,6 +73,18 @@ fn load_recursive(
         source: None,
         span: None,
     })?;
+
+    if !is_root {
+        if let Some(pol) = policy {
+            pol.audit_imported_file(&canonical).map_err(|msg| LoadError {
+                file: path.to_path_buf(),
+                phase: "pkg_policy",
+                message: msg,
+                source: None,
+                span: None,
+            })?;
+        }
+    }
 
     if in_progress.contains(&canonical) {
         return Err(LoadError {
@@ -106,7 +143,7 @@ fn load_recursive(
         match decl.node {
             TopLevelDecl::Import(rel_path) => {
                 let target = base_dir.join(&rel_path);
-                let _ = load_recursive(&target, loaded, in_progress, merged_decls)?;
+                let _ = load_recursive(&target, policy, false, loaded, in_progress, merged_decls)?;
             }
             other => {
                 merged_decls.push(Spanned {

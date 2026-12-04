@@ -909,6 +909,21 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             ],
             return_type: t_simple("JsonDoc"),
         },
+        StdlibSignature {
+            name: "ed25519_public_key",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "ed25519_sign",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "ed25519_verify",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
     ]
 }
 
