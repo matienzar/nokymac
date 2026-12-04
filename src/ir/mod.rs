@@ -1,9 +1,30 @@
+//! Representación Intermedia (`Nokyma IR`) y análisis de ciclo de vida determinista **Perceus**.
+//!
+//! El pase [`perceus::PerceusPass`] analiza en orden inverso la vivacidad de cada variable para insertar:
+//! - [`IrStmt::Dup`]: incremento explícito cuando un valor se comparte.
+//! - [`IrStmt::Drop`]: liberación inmediata al dejar de usarse (disparando `ROLLBACK` en `PgTx`/`KvTx` o HTTP 500 en `HttpReply`).
+//! - [`IrExpr::Move`]: transferencia sin copia en el último uso (habilitando mutación *in-place* en `Matrix`).
+//!
+//! ```rust
+//! use nokymac::frontend::{lexer, parser};
+//! use nokymac::ir::{lower, perceus, IrStmt};
+//!
+//! let src = "fn demo(s: KvStore) -> Int { let tx = kv_begin(s)\n return 0 }";
+//! let tokens = lexer::tokenize(src).unwrap();
+//! let ast = parser::Parser::new(tokens).parse_program().unwrap();
+//! let mut ir = lower::LoweringContext::new().lower_program(&ast);
+//! perceus::PerceusPass::transform_module(&mut ir);
+//! // Perceus inserta automáticamente `Drop("tx")` antes del `return 0` temprano:
+//! assert!(ir.functions[0].body.iter().any(|st| matches!(st, IrStmt::Drop(v) if v == "tx")));
+//! ```
+
 use crate::frontend::ast::{BinaryOp, LinearQualifier, Literal, UnaryOp};
 use serde::{Deserialize, Serialize};
 
 pub mod lower;
 pub mod perceus;
 
+/// Módulo IR completo listo para ser ejecutado en `VirtualMachine` o compilado por `BytecodeCompiler`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IrModule {
     pub functions: Vec<IrFunction>,

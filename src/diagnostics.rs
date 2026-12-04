@@ -1,5 +1,21 @@
+//! Diagnósticos deterministas legibles por humanos y por agentes IA (`--json`).
+//!
+//! Convierte desplazamientos de bytes (`Span`) a coordenadas exactas `(line, column)` base 1
+//! y extrae el fragmento de código fuente afectado.
+//!
+//! ```rust
+//! use nokymac::diagnostics::Diagnostic;
+//!
+//! let src = "fn main() -> Int {\n    let x: Int = \"texto\"\n    return x\n}";
+//! let diag = Diagnostic::error("typecheck", "demo.nk", "Tipo incompatible".into(), Some(src), Some(&(23..43)));
+//! assert!(!diag.ok);
+//! assert_eq!(diag.line, Some(2));
+//! assert!(diag.to_json().contains("\"phase\":\"typecheck\""));
+//! ```
+
 use crate::frontend::ast::Span;
 
+/// Diagnóstico estructurado emitido por cualquiera de las fases del compilador `nokymac`.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub ok: bool,

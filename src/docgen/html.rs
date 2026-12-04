@@ -146,11 +146,13 @@ pub fn render_portal_html(
     <div class="nav-links">
       <a class="btn" href="#rest-api">REST OpenAPI 3.1 (PetShop CQRS)</a>
       <a class="btn" href="#modules">Módulos &amp; Contratos (.nk)</a>
-      <a class="btn" href="#stdlib">Librería Estándar &amp; Capacidades</a>
-      <a class="btn" href="openapi.json">Descargar openapi.json</a>
+      <a class="btn" href="#stdlib">Librería Estándar &amp; Ejemplos</a>
+      <a class="btn" href="openapi.json">openapi.json</a>
+      <a class="btn" href="llms.txt">llms.txt</a>
+      <a class="btn" href="llms-full.txt">llms-full.txt (Contexto Completo IA)</a>
+      <a class="btn" href="llm_training_examples.jsonl">llm_training_examples.jsonl (Corpus SFT/RAG)</a>
       <a class="btn" href="stdlib_reference.md">stdlib_reference.md</a>
-      <a class="btn" href="modules_reference.md">modules_reference.md</a>
-      <a class="btn" href="rustdoc/nokymac/index.html">Internals Compiler Rustdoc</a>
+      <a class="btn" href="rustdoc/nokymac/index.html">Compiler Internals (Rustdoc)</a>
     </div>
   </div>
 </header>
@@ -160,12 +162,12 @@ pub fn render_portal_html(
 
     html.push_str(&format!(
         r#"  <div class="stats">
-    <div class="stat-card"><div class="stat-num">{}</div><div class="stat-label">Endpoints REST Descubiertos</div></div>
+    <div class="stat-card"><div class="stat-num">{}</div><div class="stat-label">Endpoints REST + Schemas</div></div>
     <div class="stat-card"><div class="stat-num">{}</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
-    <div class="stat-card"><div class="stat-num">{}</div><div class="stat-label">Primitivas Nativas Stdlib</div></div>
-    <div class="stat-card"><div class="stat-num">Zero-Trust</div><div class="stat-label">FsCap · NetCap · EnvCap · PgTx</div></div>
+    <div class="stat-card"><div class="stat-num">{}</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
+    <div class="stat-card"><div class="stat-num">SFT / RAG</div><div class="stat-label">llms-full.txt &amp; JSONL Ready</div></div>
   </div>
-  <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, endpoints REST, interfaces o capacidades (ej. PgTx, mongo_upsert_doc, /pets, PURE_COMPUTATION)..." />
+  <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, parámetros, ejemplos, endpoints REST o capacidades (ej. pg_begin, ConfigCap, http_json, /pets, PURE_COMPUTATION)..." />
 "#,
         endpoints.len(),
         manifests.len(),
@@ -173,7 +175,7 @@ pub fn render_portal_html(
     ));
 
     // Section 1: OpenAPI REST Endpoints
-    html.push_str("  <h2 id=\"rest-api\">1. Endpoints REST Autodescubiertos (OpenAPI 3.1)</h2>\n");
+    html.push_str("  <h2 id=\"rest-api\">1. Endpoints REST Autodescubiertos (OpenAPI 3.1 + Schemas)</h2>\n");
     for ep in endpoints {
         let auth_badge = if ep.requires_auth {
             "<span class=\"badge badge-cap\">X-Nokyma-Token HMAC</span>"
@@ -193,7 +195,7 @@ pub fn render_portal_html(
     }
 
     // Section 2: Nokyma Module Manifests
-    html.push_str("  <h2 id=\"modules\">2. Manifiestos de Módulos y Contratos Liskov (<code>.nk</code>)</h2>\n");
+    html.push_str("  <h2 id=\"modules\">2. Manifiestos de Módulos, Documentación <code>///</code> y Contratos Liskov</h2>\n");
     for m in manifests {
         let badge = if m.pure_computation {
             "<span class=\"badge badge-pure\">PURE_COMPUTATION</span>".to_string()
@@ -212,19 +214,28 @@ pub fn render_portal_html(
         ));
     }
 
-    // Section 3: Stdlib Reference
-    html.push_str("  <h2 id=\"stdlib\">3. Referencia de Librería Estándar y Capacidades</h2>\n");
+    // Section 3: Stdlib Reference with Named Params, Summaries & Verified Examples
+    html.push_str("  <h2 id=\"stdlib\">3. Referencia de Librería Estándar (Parámetros Nombrados + Ejemplos Compilados)</h2>\n");
     for cat in categories {
         html.push_str(&format!(
-            "  <div class=\"card filterable\">\n    <h3>{}</h3>\n    <div style=\"color:var(--muted);font-size:0.88rem;\">{}</div>\n    <table>\n      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>\n      <tbody>\n",
+            "  <div class=\"card filterable\">\n    <h3>{}</h3>\n    <div style=\"color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;\">{}</div>\n    <table>\n      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>\n      <tbody>\n",
             esc_html(cat.title),
             esc_html(cat.description)
         ));
         for f in &cat.functions {
+            let ex_block = if f.example.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<details style=\"margin-top:0.35rem;\"><summary style=\"cursor:pointer;color:var(--accent);font-size:0.8rem;\">Ejemplo .nk verificado</summary><pre>{}</pre></details>",
+                    esc_html(f.example)
+                )
+            };
             html.push_str(&format!(
-                "        <tr class=\"filterable-row\"><td><code>{}</code></td><td><code>{}</code></td><td>{}</td></tr>\n",
-                esc_html(&f.name),
+                "        <tr class=\"filterable-row\"><td><code>{}</code>{}</td><td><div>{}</div><div style=\"color:var(--muted);font-size:0.8rem;margin-top:0.25rem;\">{}</div></td></tr>\n",
                 esc_html(&f.signature),
+                ex_block,
+                esc_html(f.summary),
                 esc_html(f.linear_note)
             ));
         }

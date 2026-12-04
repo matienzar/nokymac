@@ -1,3 +1,20 @@
+//! Verificador semántico estático ([`TypeChecker`]): tipos, interfaces Liskov, propiedad lineal y *Share-Nothing*.
+//!
+//! Garantiza en compilación:
+//! - Ningún recurso `unique` (`PgTx`, `KvTx`, `HttpReply`, `QueueMsg`, `Matrix`) sufre *use-after-move* ni descarte silencioso con `let _ =`.
+//! - Todo bloque `impl Interfaz for Tipo` satisface las firmas y hereda las cláusulas `requires`/`ensures`.
+//! - Ningún `spawn` ni `Channel` captura referencias prestadas (`borrow`).
+//!
+//! ```rust
+//! use nokymac::frontend::{lexer, parser};
+//! use nokymac::semantic::typecheck::TypeChecker;
+//!
+//! let bad = "fn leak(pg: PgCap) -> Bool { let tx = pg_begin(pg)\n let a = pg_commit(tx)\n return pg_commit(tx) }";
+//! let ast = parser::Parser::new(lexer::tokenize(bad).unwrap()).parse_program().unwrap();
+//! let err = TypeChecker::new().check_program(&ast).expect_err("debe detectar use-after-move en tx");
+//! assert!(err.message.contains("tx"));
+//! ```
+
 #![allow(dead_code)]
 #![allow(unused_variables)]
 
@@ -12,12 +29,14 @@ mod stmt;
 use crate::frontend::ast::*;
 use std::collections::{HashMap, HashSet};
 
+/// Error estático con rango exacto de bytes (`Span`) en el archivo fuente.
 #[derive(Debug, Clone)]
 pub struct TypeError {
     pub message: String,
     pub span: Span,
 }
 
+/// Analizador semántico principal del lenguaje Nokyma.
 pub struct TypeChecker {
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,

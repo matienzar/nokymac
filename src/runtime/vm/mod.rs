@@ -1,3 +1,9 @@
+//! Máquina virtual de referencia sobre `Nokyma IR` ([`VirtualMachine`]), valores dinámicos ([`Value`])
+//! y cuotas deterministas de seguridad ([`VmLimits`]).
+//!
+//! Comparte con [`crate::runtime::bytecode::BytecodeVm`] las primitivas de concurrencia ([`ChannelHandle`]),
+//! capacidades nativas ([`crate::stdlib::caps::NativeHandle`]) y estadísticas de memoria Perceus ([`MemoryStats`]).
+
 pub(crate) mod builtins;
 pub(crate) mod concurrency;
 pub(crate) mod match_eval;
@@ -12,6 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
+/// Representación dinámica unificada de valores en tiempo de ejecución.
 #[derive(Debug, Clone)]
 pub enum Value {
     Int(i64),

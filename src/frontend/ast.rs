@@ -1,3 +1,9 @@
+//! Definición serializable del Árbol Sintáctico Abstracto (AST) de Nokyma (`.nk`).
+//!
+//! Todas las declaraciones de primer nivel ([`InterfaceDecl`], [`ImplDecl`], [`StructDecl`],
+//! [`TypeDecl`], [`FnDecl`], [`TaskDecl`]) preservan su ubicación [`Span`] y sus comentarios
+//! de documentación estructurados `///` (`docs: Vec<String>`).
+
 use serde::{Deserialize, Serialize};
 
 pub type Span = std::ops::Range<usize>;
@@ -8,6 +14,7 @@ pub struct Spanned<T> {
     pub span: Span,
 }
 
+/// Unidad sintáctica raíz compuesta por declaraciones ordenadas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Program {
     pub declarations: Vec<Spanned<TopLevelDecl>>,

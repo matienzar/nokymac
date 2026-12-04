@@ -1,3 +1,19 @@
+//! Servidor nativo **Model Context Protocol (MCP)** sobre JSON-RPC 2.0 `stdio` e inspector semántico AI-First.
+//!
+//! Expone a cualquier host de agentes (Claude, Gemini, Cursor, orquestadores propios) cuatro herramientas
+//! deterministas: `nokyma_check`, `nokyma_inspect`, `nokyma_run` (con cuotas `VmLimits` obligatorias) y `nokyma_disasm`.
+//!
+//! ## Ejemplo: Invocar una Petición JSON-RPC 2.0 MCP en Memoria
+//!
+//! ```rust
+//! use nokymac::mcp::handle_mcp_request_line;
+//!
+//! let req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
+//! let resp = handle_mcp_request_line(req).expect("respuesta JSON-RPC");
+//! assert!(resp.contains("nokyma_check"));
+//! assert!(resp.contains("nokyma_inspect"));
+//! ```
+
 pub mod introspect;
 pub mod server;
 

@@ -1,6 +1,6 @@
 # Referencia Completa de la Librería Estándar (`nokymac stdlib`)
 
-> Documento autogenerado directamente desde la tabla de símbolos del compilador (`nokymac doc`).
+> Documento autogenerado desde la tabla de símbolos del compilador y el catálogo semántico verificado (`nokymac doc`). Todas las firmas incluyen nombres explícitos de parámetros, semántica de memoria Perceus y ejemplos `.nk` compilados.
 
 ## 1. Capacidades y Recursos Lineales Opacos
 
@@ -9,7 +9,7 @@
 | `FsCap` | Capacidad de sistema de ficheros confinada a un directorio raíz canónico. |
 | `NetCap` | Capacidad de red confinada a una lista blanca explícita de `host:puerto`. |
 | `EnvCap` | Capacidad de lectura de variables de entorno restringida por lista blanca. |
-| `ConfigCap` | Recurso nativo gestionado por el runtime. |
+| `ConfigCap` | Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`). |
 | `Matrix` | Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus. |
 | `KvStore` | Almacén clave-valor transaccional en memoria. |
 | `KvTx` | Transacción lineal en memoria (`unique KvTx`) con `ROLLBACK` automático en `Drop`. |
@@ -30,217 +30,1411 @@
 - **`HttpInbound`** = `HttpReq(String, String, String, String, unique HttpReply)`
 - **`QueueLease`** = `QueueItem(unique QueueMsg) | QueueEmpty`
 
-## 3. Catálogo de Primitivas por Dominio
+## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso
 
 ### Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)
 
 Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `fs_sandbox` | `fn fs_sandbox(String) -> FsCap` | Valor puro / inmutable |
-| `fs_narrow` | `fn fs_narrow(borrow FsCap, String) -> FsCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_readonly` | `fn fs_readonly(borrow FsCap) -> FsCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_is_readonly` | `fn fs_is_readonly(borrow FsCap) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `net_sandbox` | `fn net_sandbox(List[String]) -> NetCap` | Valor puro / inmutable |
-| `net_narrow` | `fn net_narrow(borrow NetCap, List[String]) -> NetCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `net_allows` | `fn net_allows(borrow NetCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `env_sandbox` | `fn env_sandbox(List[String]) -> EnvCap` | Valor puro / inmutable |
-| `env_get_or` | `fn env_get_or(borrow EnvCap, String, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn fs_sandbox(ruta_raiz: String) -> FsCap`
+
+- **Descripción:** Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_fs() -> FsCap {
+    return fs_sandbox("./sandbox_datos")
+}
+```
+
+#### `fn fs_narrow(cap_padre: borrow FsCap, subdirectorio: String) -> FsCap`
+
+- **Descripción:** Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fs_narrow(cap: FsCap) -> FsCap {
+    return fs_narrow(cap, "logs")
+}
+```
+
+#### `fn fs_readonly(cap: borrow FsCap) -> FsCap`
+
+- **Descripción:** Transforma una capacidad `FsCap` en inmutable de solo lectura; cualquier intento posterior de escritura o borrado fallará.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fs_ro(cap: FsCap) -> FsCap {
+    return fs_readonly(cap)
+}
+```
+
+#### `fn fs_is_readonly(cap: borrow FsCap) -> Bool`
+
+- **Descripción:** Consulta si la capacidad `FsCap` está marcada en modo de solo lectura.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_is_ro(cap: FsCap) -> Bool {
+    return fs_is_readonly(cap)
+}
+```
+
+#### `fn net_sandbox(endpoints_permitidos: List[String]) -> NetCap`
+
+- **Descripción:** Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_net() -> NetCap {
+    return net_sandbox(["127.0.0.1:5432", "127.0.0.1:8080"])
+}
+```
+
+#### `fn net_narrow(cap_padre: borrow NetCap, subconjunto_endpoints: List[String]) -> NetCap`
+
+- **Descripción:** Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_net_narrow(net: NetCap) -> NetCap {
+    return net_narrow(net, ["127.0.0.1:5432"])
+}
+```
+
+#### `fn net_allows(cap: borrow NetCap, endpoint: String) -> Bool`
+
+- **Descripción:** Verifica sin abrir socket si `endpoint` (`host:puerto`) está autorizado por `cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_net_allows(net: NetCap) -> Bool {
+    return net_allows(net, "127.0.0.1:5432")
+}
+```
+
+#### `fn env_sandbox(variables_permitidas: List[String]) -> EnvCap`
+
+- **Descripción:** Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_env() -> EnvCap {
+    return env_sandbox(["NOKYMA_STAGE", "API_SECRET"])
+}
+```
+
+#### `fn env_get_or(env_cap: borrow EnvCap, nombre_var: String, valor_defecto: String) -> String`
+
+- **Descripción:** Lee `nombre_var` si está autorizada en `env_cap` (devolviendo `valor_defecto` si no está definida); falla si `nombre_var` no fue autorizada.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_env_get(env: EnvCap) -> String {
+    return env_get_or(env, "NOKYMA_STAGE", "dev")
+}
+```
 
 ### Configuración Multi-Stage CI/CD (`ConfigCap`)
 
 Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `config_load` | `fn config_load(borrow FsCap, borrow EnvCap, String) -> ConfigCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_stage` | `fn config_stage(borrow ConfigCap) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_has` | `fn config_has(borrow ConfigCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_str` | `fn config_str(borrow ConfigCap, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_int` | `fn config_int(borrow ConfigCap, String) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_float` | `fn config_float(borrow ConfigCap, String) -> Float` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `config_bool` | `fn config_bool(borrow ConfigCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn config_load(fs_config_dir: borrow FsCap, env_cap: borrow EnvCap, stage: String) -> ConfigCap`
+
+- **Descripción:** Fusiona jerárquicamente `default.json` + `<stage>.json` + overrides `NOKYMA_CFG__*` de `env_cap`, abortando si hay conflictos de tipo entre stages.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg(fs: FsCap, env: EnvCap) -> ConfigCap {
+    return config_load(fs, env, "prod")
+}
+```
+
+#### `fn config_stage(cfg: borrow ConfigCap) -> String`
+
+- **Descripción:** Devuelve el identificador del stage activo (`dev`, `staging`, `prod`, etc.) cargado en `cfg`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_stage(cfg: ConfigCap) -> String {
+    return config_stage(cfg)
+}
+```
+
+#### `fn config_has(cfg: borrow ConfigCap, ruta_clave: String) -> Bool`
+
+- **Descripción:** Comprueba si existe la ruta jerárquica separada por puntos (ej. `"postgres.endpoint"`) en `cfg`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_has(cfg: ConfigCap) -> Bool {
+    return config_has(cfg, "postgres.endpoint")
+}
+```
+
+#### `fn config_str(cfg: borrow ConfigCap, ruta_clave: String) -> String`
+
+- **Descripción:** Extrae un parámetro `String` por ruta punteada desde `cfg`; falla descriptivamente si falta o tiene otro tipo.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_str(cfg: ConfigCap) -> String {
+    return config_str(cfg, "postgres.endpoint")
+}
+```
+
+#### `fn config_int(cfg: borrow ConfigCap, ruta_clave: String) -> Int`
+
+- **Descripción:** Extrae un parámetro entero `Int` por ruta punteada desde `cfg`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_int(cfg: ConfigCap) -> Int {
+    return config_int(cfg, "outbox.batch_size")
+}
+```
+
+#### `fn config_float(cfg: borrow ConfigCap, ruta_clave: String) -> Float`
+
+- **Descripción:** Extrae un parámetro numérico `Float` por ruta punteada desde `cfg`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_float(cfg: ConfigCap) -> Float {
+    return config_float(cfg, "app.timeout_sec")
+}
+```
+
+#### `fn config_bool(cfg: borrow ConfigCap, ruta_clave: String) -> Bool`
+
+- **Descripción:** Extrae un flag booleano `Bool` por ruta punteada desde `cfg`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_cfg_bool(cfg: ConfigCap) -> Bool {
+    return config_bool(cfg, "outbox.auto_relay")
+}
+```
 
 ### Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)
 
 Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `sha256` | `fn sha256(String) -> String` | Valor puro / inmutable |
-| `hmac_sha256` | `fn hmac_sha256(String, String) -> String` | Valor puro / inmutable |
-| `constant_time_eq` | `fn constant_time_eq(String, String) -> Bool` | Valor puro / inmutable |
-| `seal_envelope` | `fn seal_envelope(String, String, Int, String) -> String` | Valor puro / inmutable |
-| `verify_envelope` | `fn verify_envelope(String, String, Int) -> EnvelopeResult` | Valor puro / inmutable |
+#### `fn sha256(mensaje: String) -> String`
+
+- **Descripción:** Calcula el resumen criptográfico SHA-256 (FIPS 180-4) en hexadecimal minúsculas.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_sha() -> String {
+    return sha256("payload-canonico")
+}
+```
+
+#### `fn hmac_sha256(clave_secreta: String, mensaje: String) -> String`
+
+- **Descripción:** Calcula el código de autenticación HMAC-SHA256 (RFC 2104) en hexadecimal.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_hmac() -> String {
+    return hmac_sha256("clave-secreta-segura", "orden:100")
+}
+```
+
+#### `fn constant_time_eq(a: String, b: String) -> Bool`
+
+- **Descripción:** Compara dos cadenas en tiempo constante mitigando ataques de canal lateral por temporización sobre tokens o firmas.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_ct_eq(tok: String, esperado: String) -> Bool {
+    return constant_time_eq(tok, esperado)
+}
+```
+
+#### `fn seal_envelope(secreto: String, emisor_id: String, secuencia: Int, payload: String) -> String`
+
+- **Descripción:** Empaqueta y firma con HMAC-SHA256 un sobre inter-agente con número de secuencia monótono anti-replay (`secreto.length >= 8`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_seal() -> String {
+    return seal_envelope("secreto-malla-01", "agente-a", 1, "{\"cmd\":\"ping\"}")
+}
+```
+
+#### `fn verify_envelope(secreto: String, sobre_json: String, min_secuencia: Int) -> EnvelopeResult`
+
+- **Descripción:** Verifica autenticidad HMAC y que `seq >= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_verify(sobre: String) -> String {
+    return match verify_envelope("secreto-malla-01", sobre, 1) {
+        EnvelopeResult::Verified(emisor, _seq, carga) => emisor + ":" + carga,
+        EnvelopeResult::Rejected(err) => "ERR:" + err,
+    }
+}
+```
 
 ### PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)
 
 Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `pg_connect` | `fn pg_connect(borrow NetCap, String, String, String, String) -> PgCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `pg_exec` | `fn pg_exec(borrow PgCap, String, List[String]) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `pg_query_json` | `fn pg_query_json(borrow PgCap, String, List[String]) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `pg_begin` | `fn pg_begin(borrow PgCap) -> unique PgTx` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `pg_tx_exec` | `fn pg_tx_exec(unique PgTx, String, List[String]) -> unique PgTx` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `pg_tx_query_json` | `fn pg_tx_query_json(borrow PgTx, String, List[String]) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `pg_commit` | `fn pg_commit(unique PgTx) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `pg_rollback` | `fn pg_rollback(unique PgTx) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
+#### `fn pg_connect(net_cap: borrow NetCap, endpoint: String, usuario: String, password: String, base_datos: String) -> PgCap`
+
+- **Descripción:** Autentica contra PostgreSQL v3.0 (Cleartext o SCRAM-SHA-256) tras verificar `net_cap` y devuelve `PgCap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_conn(net: NetCap, pass: String) -> PgCap {
+    return pg_connect(net, "127.0.0.1:5432", "nokyma", pass, "petshop")
+}
+```
+
+#### `fn pg_exec(pg_cap: borrow PgCap, sql_parametrizado: String, parametros: List[String]) -> Int`
+
+- **Descripción:** Ejecuta DDL/DML con parámetros separados (`$1..$n` anti-inyección SQL) y devuelve el número de filas afectadas.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_exec(pg: PgCap) -> Int {
+    return pg_exec(pg, "UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)", ["1"])
+}
+```
+
+#### `fn pg_query_json(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> String`
+
+- **Descripción:** Ejecuta un `SELECT` parametrizado decodificando tipos nativos de PostgreSQL en un array JSON canónico `"[{...}]"`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_query(pg: PgCap) -> String {
+    return pg_query_json(pg, "SELECT id, name FROM pets WHERE status = $1", ["available"])
+}
+```
+
+#### `fn pg_begin(pg_cap: borrow PgCap) -> unique PgTx`
+
+- **Descripción:** Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_pg_begin(pg: PgCap) -> Bool {
+    let tx = pg_begin(pg)
+    return pg_commit(tx)
+}
+```
+
+#### `fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -> unique PgTx`
+
+- **Descripción:** Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_pg_tx_exec(pg: PgCap) -> Bool {
+    let tx = pg_begin(pg)
+    let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", ["pet-1"])
+    return pg_commit(tx)
+}
+```
+
+#### `fn pg_tx_query_json(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> String`
+
+- **Descripción:** Ejecuta un `SELECT` en préstamo (`borrow PgTx`) viendo los cambios propios no confirmados de la transacción activa.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_tx_q(borrow tx: PgTx) -> String {
+    return pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
+}
+```
+
+#### `fn pg_commit(tx: unique PgTx) -> Bool`
+
+- **Descripción:** Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_pg_commit(unique tx: PgTx) -> Bool {
+    return pg_commit(tx)
+}
+```
+
+#### `fn pg_rollback(tx: unique PgTx) -> Bool`
+
+- **Descripción:** Envía `ROLLBACK` explícito a PostgreSQL y consume `unique PgTx`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_pg_rb(unique tx: PgTx) -> Bool {
+    return pg_rollback(tx)
+}
+```
 
 ### MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)
 
 Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `mongo_connect` | `fn mongo_connect(borrow NetCap, String, String) -> MongoCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `mongo_upsert_doc` | `fn mongo_upsert_doc(borrow MongoCap, String, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `mongo_find_one` | `fn mongo_find_one(borrow MongoCap, String, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `mongo_find_all` | `fn mongo_find_all(borrow MongoCap, String, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `mongo_delete_one` | `fn mongo_delete_one(borrow MongoCap, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn mongo_connect(net_cap: borrow NetCap, endpoint: String, base_datos: String) -> MongoCap`
+
+- **Descripción:** Verifica `net_cap`, ejecuta `ping` sobre protocolo binario MongoDB `OP_MSG` (2013) y devuelve `MongoCap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mongo_conn(net: NetCap) -> MongoCap {
+    return mongo_connect(net, "127.0.0.1:27017", "petshop_cqrs")
+}
+```
+
+#### `fn mongo_upsert_doc(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String, documento_json: String) -> Bool`
+
+- **Descripción:** Realiza un `upsert` idempotente (`_id = id_documento`) codificando `documento_json` a BSON binario (ideal para proyectar eventos Outbox).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mongo_up(m: MongoCap, payload: String) -> Bool {
+    return mongo_upsert_doc(m, "pets_view", "pet-1", payload)
+}
+```
+
+#### `fn mongo_find_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> String`
+
+- **Descripción:** Recupera por `_id` un documento de `coleccion` decodificado como JSON canónico (o `""` si no existe).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mongo_one(m: MongoCap) -> String {
+    return mongo_find_one(m, "pets_view", "pet-1")
+}
+```
+
+#### `fn mongo_find_all(mongo_cap: borrow MongoCap, coleccion: String, filtro_json: String) -> String`
+
+- **Descripción:** Consulta todos los documentos que cumplan `filtro_json` (`"{}"` para catálogo completo) devolviendo un array JSON canónico.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mongo_all(m: MongoCap) -> String {
+    return mongo_find_all(m, "pets_view", "{}")
+}
+```
+
+#### `fn mongo_delete_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> Bool`
+
+- **Descripción:** Elimina por `_id` un documento de la proyección CQRS en `coleccion`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mongo_del(m: MongoCap) -> Bool {
+    return mongo_delete_one(m, "pets_view", "pet-1")
+}
+```
 
 ### Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)
 
 Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `http_json` | `fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit` | Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1) |
-| `http_listen` | `fn http_listen(borrow NetCap, String) -> HttpListener` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_listener_addr` | `fn http_listener_addr(borrow HttpListener) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_accept_once` | `fn http_accept_once(borrow HttpListener) -> HttpInbound` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_respond` | `fn http_respond(unique HttpReply, Int, String) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `http_get` | `fn http_get(borrow NetCap, String) -> HttpResult` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_post_json` | `fn http_post_json(borrow NetCap, String, String, String) -> HttpResult` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_put_json` | `fn http_put_json(borrow NetCap, String, String, String) -> HttpResult` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_delete` | `fn http_delete(borrow NetCap, String, String) -> HttpResult` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `http_request` | `fn http_request(borrow NetCap, String, String, String, String) -> HttpResult` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit`
+
+- **Descripción:** Consume el token lineal `unique HttpReply` enviando un `struct` o `List[Struct]` serializado a JSON canónico sin escapes manuales y registra su esquema en OpenAPI 3.1.
+- **Memoria / Perceus:** Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)
+
+```nokyma
+struct RespOk { ok: Bool }
+fn demo_http_json(unique reply: HttpReply) {
+    reply |> http_json(200, RespOk { ok: true })
+}
+```
+
+#### `fn http_listen(net_cap: borrow NetCap, direccion_bind: String) -> HttpListener`
+
+- **Descripción:** Abre un socket TCP servidor HTTP/1.1 en `direccion_bind` (ej. `"127.0.0.1:0"` o `"0.0.0.0:8080"`) previa validación de `net_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_listen(net: NetCap) -> HttpListener {
+    return http_listen(net, "127.0.0.1:0")
+}
+```
+
+#### `fn http_listener_addr(listener: borrow HttpListener) -> String`
+
+- **Descripción:** Devuelve el `host:puerto` real asignado por el sistema operativo a `listener`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_addr(srv: HttpListener) -> String {
+    return http_listener_addr(srv)
+}
+```
+
+#### `fn http_accept_once(listener: borrow HttpListener) -> HttpInbound`
+
+- **Descripción:** Acepta una petición HTTP/1.1 devolviendo `HttpInbound::HttpReq(metodo, ruta, token_nokyma, cuerpo, unique HttpReply)`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+struct Pong { ok: Bool }
+fn demo_accept(srv: HttpListener) {
+    match http_accept_once(srv) {
+        HttpInbound::HttpReq(_m, _r, _t, _b, reply) => {
+            reply |> http_json(200, Pong { ok: true })
+        }
+    }
+}
+```
+
+#### `fn http_respond(reply: unique HttpReply, status: Int, cuerpo_json_raw: String) -> Bool`
+
+- **Descripción:** Consume `unique HttpReply` enviando un cuerpo JSON ya serializado (ej. proyecciones leídas directamente de MongoDB CQRS).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_respond(unique reply: HttpReply, doc: String) -> Bool {
+    return http_respond(reply, 200, doc)
+}
+```
+
+#### `fn http_get(net_cap: borrow NetCap, url: String) -> HttpResult`
+
+- **Descripción:** Ejecuta una petición cliente `GET` hacia `url` verificando `net_cap` contra SSRF y devolviendo `HttpResult`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_get(net: NetCap) -> HttpResult {
+    return http_get(net, "http://127.0.0.1:8080/health")
+}
+```
+
+#### `fn http_post_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -> HttpResult`
+
+- **Descripción:** Ejecuta `POST` con `Content-Type: application/json` y cabecera `X-Nokyma-Token`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_post(net: NetCap, body: String, tok: String) -> HttpResult {
+    return http_post_json(net, "http://127.0.0.1:8080/pets", body, tok)
+}
+```
+
+#### `fn http_put_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -> HttpResult`
+
+- **Descripción:** Ejecuta `PUT` con payload JSON y cabecera de autenticación `X-Nokyma-Token`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_put(net: NetCap, body: String, tok: String) -> HttpResult {
+    return http_put_json(net, "http://127.0.0.1:8080/pets/pet-1", body, tok)
+}
+```
+
+#### `fn http_delete(net_cap: borrow NetCap, url: String, token_nokyma: String) -> HttpResult`
+
+- **Descripción:** Ejecuta `DELETE` sobre un recurso REST incluyendo `X-Nokyma-Token`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_del(net: NetCap, tok: String) -> HttpResult {
+    return http_delete(net, "http://127.0.0.1:8080/pets/pet-1", tok)
+}
+```
+
+#### `fn http_request(net_cap: borrow NetCap, metodo: String, url: String, cuerpo_opcional: String, token_nokyma: String) -> HttpResult`
+
+- **Descripción:** Ejecuta cualquier verbo HTTP/1.1 (`PATCH`, `HEAD`, etc.) confinado por `net_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_req(net: NetCap) -> HttpResult {
+    return http_request(net, "GET", "http://127.0.0.1:8080/health", "", "")
+}
+```
 
 ### JSON Canónico Determinista (RFC 8259)
 
 Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `json_valid` | `fn json_valid(String) -> Bool` | Valor puro / inmutable |
-| `json_canonicalize` | `fn json_canonicalize(String) -> String` | Valor puro / inmutable |
-| `json_has_key` | `fn json_has_key(String, String) -> Bool` | Valor puro / inmutable |
-| `json_get_str` | `fn json_get_str(String, String) -> String` | Valor puro / inmutable |
-| `json_get_int` | `fn json_get_int(String, String) -> Int` | Valor puro / inmutable |
-| `json_get_float` | `fn json_get_float(String, String) -> Float` | Valor puro / inmutable |
-| `json_get_bool` | `fn json_get_bool(String, String) -> Bool` | Valor puro / inmutable |
-| `json_array_len` | `fn json_array_len(String) -> Int` | Valor puro / inmutable |
-| `json_array_get` | `fn json_array_get(String, Int) -> String` | Valor puro / inmutable |
+#### `fn json_valid(json_raw: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si `json_raw` cumple estrictamente la gramática RFC 8259 sin lanzar error en caso negativo.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jvalid(s: String) -> Bool {
+    return json_valid(s)
+}
+```
+
+#### `fn json_canonicalize(json_raw: String) -> String`
+
+- **Descripción:** Parsea y re-serializa `json_raw` sin espacios superfluos y con todas las claves ordenadas alfabéticamente (ideal antes de firmar con HMAC).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jcanon() -> String {
+    return json_canonicalize("{\"b\":1,\"a\":2}")
+}
+```
+
+#### `fn json_has_key(json_objeto: String, clave: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si el objeto JSON raíz contiene la propiedad `clave`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jhas(doc: String) -> Bool {
+    return json_has_key(doc, "price")
+}
+```
+
+#### `fn json_get_str(json_objeto: String, clave: String) -> String`
+
+- **Descripción:** Extrae con validación de tipo el campo `String` asociado a `clave`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jstr(doc: String) -> String {
+    return json_get_str(doc, "name")
+}
+```
+
+#### `fn json_get_int(json_objeto: String, clave: String) -> Int`
+
+- **Descripción:** Extrae como `Int` el campo numérico asociado a `clave`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jint(doc: String) -> Int {
+    return json_get_int(doc, "id")
+}
+```
+
+#### `fn json_get_float(json_objeto: String, clave: String) -> Float`
+
+- **Descripción:** Extrae como `Float` el campo numérico asociado a `clave`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jfloat(doc: String) -> Float {
+    return json_get_float(doc, "price")
+}
+```
+
+#### `fn json_get_bool(json_objeto: String, clave: String) -> Bool`
+
+- **Descripción:** Extrae el valor booleano `Bool` asociado a `clave`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jbool(doc: String) -> Bool {
+    return json_get_bool(doc, "published")
+}
+```
+
+#### `fn json_array_len(json_array: String) -> Int`
+
+- **Descripción:** Devuelve el número de elementos de un array JSON (`"[...]"`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jarrlen(filas: String) -> Int {
+    return json_array_len(filas)
+}
+```
+
+#### `fn json_array_get(json_array: String, indice: Int) -> String`
+
+- **Descripción:** Devuelve como JSON canónico el elemento en la posición `indice` (`0 <= indice < len`) de un array JSON.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jarrget(filas: String) -> String {
+    return json_array_get(filas, 0)
+}
+```
 
 ### Sistema de Ficheros Atómico Confinado (`FsCap`)
 
 Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `fs_write_text` | `fn fs_write_text(borrow FsCap, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_append_text` | `fn fs_append_text(borrow FsCap, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_read_text` | `fn fs_read_text(borrow FsCap, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_exists` | `fn fs_exists(borrow FsCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_delete` | `fn fs_delete(borrow FsCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `fs_list_dir` | `fn fs_list_dir(borrow FsCap, String) -> List[String]` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn fs_write_text(fs_cap: borrow FsCap, ruta_relativa: String, contenido: String) -> Bool`
+
+- **Descripción:** Escribe `contenido` de forma atómica (`.tmp` + `rename`) dentro del sandbox `fs_cap`; rechaza capacidades de solo lectura.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fswrite(fs: FsCap) -> Bool {
+    return fs_write_text(fs, "notas.txt", "hola")
+}
+```
+
+#### `fn fs_append_text(fs_cap: borrow FsCap, ruta_relativa: String, fragmento: String) -> Bool`
+
+- **Descripción:** Añade `fragmento` al final de un fichero confinado dentro de `fs_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fsappend(fs: FsCap) -> Bool {
+    return fs_append_text(fs, "audit.log", "evento\n")
+}
+```
+
+#### `fn fs_read_text(fs_cap: borrow FsCap, ruta_relativa: String) -> String`
+
+- **Descripción:** Lee el contenido UTF-8 de `ruta_relativa` dentro de `fs_cap` respetando cuotas de memoria `VmLimits`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fsread(fs: FsCap) -> String {
+    return fs_read_text(fs, "notas.txt")
+}
+```
+
+#### `fn fs_exists(fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si el archivo o carpeta `ruta_relativa` existe dentro del sandbox `fs_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fsexists(fs: FsCap) -> Bool {
+    return fs_exists(fs, "notas.txt")
+}
+```
+
+#### `fn fs_delete(fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
+
+- **Descripción:** Elimina un fichero dentro de `fs_cap` (bloqueado si `fs_cap` es `readonly`).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fsdel(fs: FsCap) -> Bool {
+    return fs_delete(fs, "temporal.txt")
+}
+```
+
+#### `fn fs_list_dir(fs_cap: borrow FsCap, subruta_relativa: String) -> List[String]`
+
+- **Descripción:** Lista en orden lexicográfico determinista los nombres de entrada dentro de `subruta_relativa` (`"."` para la raíz del sandbox).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_fslist(fs: FsCap) -> List[String] {
+    return fs_list_dir(fs, ".")
+}
+```
 
 ### Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)
 
 Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `kv_open` | `fn kv_open() -> KvStore` | Valor puro / inmutable |
-| `kv_get` | `fn kv_get(borrow KvStore, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_has` | `fn kv_has(borrow KvStore, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_len` | `fn kv_len(borrow KvStore) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_commit_count` | `fn kv_commit_count(borrow KvStore) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_rollback_count` | `fn kv_rollback_count(borrow KvStore) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_begin` | `fn kv_begin(borrow KvStore) -> unique KvTx` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `kv_tx_put` | `fn kv_tx_put(unique KvTx, String, String) -> unique KvTx` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `kv_tx_delete` | `fn kv_tx_delete(unique KvTx, String) -> unique KvTx` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `kv_commit` | `fn kv_commit(unique KvTx) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `kv_rollback` | `fn kv_rollback(unique KvTx) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `kv_save_snapshot` | `fn kv_save_snapshot(borrow KvStore, borrow FsCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `kv_load_snapshot` | `fn kv_load_snapshot(borrow FsCap, String) -> KvStore` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn kv_open() -> KvStore`
+
+- **Descripción:** Abre un almacén clave-valor transaccional aislado en memoria (`KvStore`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_kvopen() -> KvStore {
+    return kv_open()
+}
+```
+
+#### `fn kv_get(store: borrow KvStore, clave: String) -> String`
+
+- **Descripción:** Lee el valor confirmado de `clave` (o `""` si no existe); no expone escrituras de transacciones aún sin `commit`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvget(s: KvStore) -> String {
+    return kv_get(s, "usuario:1")
+}
+```
+
+#### `fn kv_has(store: borrow KvStore, clave: String) -> Bool`
+
+- **Descripción:** Indica si `clave` existe en el estado confirmado de `store`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvhas(s: KvStore) -> Bool {
+    return kv_has(s, "usuario:1")
+}
+```
+
+#### `fn kv_len(store: borrow KvStore) -> Int`
+
+- **Descripción:** Devuelve el total de claves confirmadas en `store`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvlen(s: KvStore) -> Int {
+    return kv_len(s)
+}
+```
+
+#### `fn kv_commit_count(store: borrow KvStore) -> Int`
+
+- **Descripción:** Contador de auditoría de transacciones confirmadas exitosamente sobre `store`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvcommits(s: KvStore) -> Int {
+    return kv_commit_count(s)
+}
+```
+
+#### `fn kv_rollback_count(store: borrow KvStore) -> Int`
+
+- **Descripción:** Contador de auditoría de transacciones revertidas (explícitas o por `PERCEUS_DROP` automático en retornos tempranos).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvrollbacks(s: KvStore) -> Int {
+    return kv_rollback_count(s)
+}
+```
+
+#### `fn kv_begin(store: borrow KvStore) -> unique KvTx`
+
+- **Descripción:** Inicia una transacción lineal `unique KvTx`; si sale de ámbito sin `kv_commit`, Perceus la revierte automáticamente.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_kvbegin(s: KvStore) -> Bool {
+    let tx = kv_begin(s)
+    return kv_commit(tx)
+}
+```
+
+#### `fn kv_tx_put(tx: unique KvTx, clave: String, valor: String) -> unique KvTx`
+
+- **Descripción:** Registra una escritura aislada en `unique KvTx` y devuelve la transacción lineal actualizada.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_kvput(s: KvStore) -> Bool {
+    let tx = kv_begin(s)
+    let tx = kv_tx_put(tx, "k", "v")
+    return kv_commit(tx)
+}
+```
+
+#### `fn kv_tx_delete(tx: unique KvTx, clave: String) -> unique KvTx`
+
+- **Descripción:** Registra el borrado de `clave` dentro de `unique KvTx`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_kvdel(s: KvStore) -> Bool {
+    let tx = kv_begin(s)
+    let tx = kv_tx_delete(tx, "k")
+    return kv_commit(tx)
+}
+```
+
+#### `fn kv_commit(tx: unique KvTx) -> Bool`
+
+- **Descripción:** Consume definitivamente `unique KvTx` aplicando de forma atómica todos sus cambios en `KvStore`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_kvcommit(unique tx: KvTx) -> Bool {
+    return kv_commit(tx)
+}
+```
+
+#### `fn kv_rollback(tx: unique KvTx) -> Bool`
+
+- **Descripción:** Consume `unique KvTx` descartando explícitamente todos sus cambios en borrador.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_kvrb(unique tx: KvTx) -> Bool {
+    return kv_rollback(tx)
+}
+```
+
+#### `fn kv_save_snapshot(store: borrow KvStore, fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
+
+- **Descripción:** Persiste de forma atómica el estado confirmado de `store` como JSON canónico dentro de `fs_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvsave(s: KvStore, fs: FsCap) -> Bool {
+    return kv_save_snapshot(s, fs, "estado.json")
+}
+```
+
+#### `fn kv_load_snapshot(fs_cap: borrow FsCap, ruta_relativa: String) -> KvStore`
+
+- **Descripción:** Restaura un `KvStore` desde una instantánea JSON almacenada en `fs_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_kvload(fs: FsCap) -> KvStore {
+    return kv_load_snapshot(fs, "estado.json")
+}
+```
 
 ### Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)
 
 Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `queue_open` | `fn queue_open(Int) -> QueueCap` | Valor puro / inmutable |
-| `queue_push` | `fn queue_push(borrow QueueCap, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_lease` | `fn queue_lease(borrow QueueCap) -> QueueLease` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_msg_body` | `fn queue_msg_body(borrow QueueMsg) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_msg_attempts` | `fn queue_msg_attempts(borrow QueueMsg) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_ack` | `fn queue_ack(unique QueueMsg) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `queue_nack` | `fn queue_nack(unique QueueMsg) -> Bool` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `queue_len` | `fn queue_len(borrow QueueCap) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_dlq_len` | `fn queue_dlq_len(borrow QueueCap) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_acked_count` | `fn queue_acked_count(borrow QueueCap) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `queue_requeued_count` | `fn queue_requeued_count(borrow QueueCap) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn queue_open(max_intentos: Int) -> QueueCap`
+
+- **Descripción:** Abre una cola concurrente `QueueCap` que deriva mensajes a la Dead-Letter Queue tras superar `max_intentos`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_qopen() -> QueueCap {
+    return queue_open(3)
+}
+```
+
+#### `fn queue_push(cola: borrow QueueCap, payload: String) -> Bool`
+
+- **Descripción:** Encola un mensaje al final de `cola`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qpush(q: QueueCap) -> Bool {
+    return queue_push(q, "tarea-01")
+}
+```
+
+#### `fn queue_lease(cola: borrow QueueCap) -> QueueLease`
+
+- **Descripción:** Extrae un mensaje bajo contrato lineal `QueueLease::QueueItem(unique QueueMsg)`; si se libera sin `queue_ack`, se reencola automáticamente.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qlease(q: QueueCap) -> Bool {
+    return match queue_lease(q) {
+        QueueLease::QueueEmpty => false,
+        QueueLease::QueueItem(msg) => queue_ack(msg),
+    }
+}
+```
+
+#### `fn queue_msg_body(mensaje: borrow QueueMsg) -> String`
+
+- **Descripción:** Inspecciona el contenido de texto de `QueueMsg` sin consumir el lease lineal.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qbody(borrow m: QueueMsg) -> String {
+    return queue_msg_body(m)
+}
+```
+
+#### `fn queue_msg_attempts(mensaje: borrow QueueMsg) -> Int`
+
+- **Descripción:** Devuelve el número de entregas acumuladas por `mensaje`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qatt(borrow m: QueueMsg) -> Int {
+    return queue_msg_attempts(m)
+}
+```
+
+#### `fn queue_ack(mensaje: unique QueueMsg) -> Bool`
+
+- **Descripción:** Confirma el procesamiento exitoso consumiendo `unique QueueMsg`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_qack(unique m: QueueMsg) -> Bool {
+    return queue_ack(m)
+}
+```
+
+#### `fn queue_nack(mensaje: unique QueueMsg) -> Bool`
+
+- **Descripción:** Rechaza explícitamente `unique QueueMsg` devolviéndolo a la cola o enviándolo a la DLQ si agotó reintentos.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_qnack(unique m: QueueMsg) -> Bool {
+    return queue_nack(m)
+}
+```
+
+#### `fn queue_len(cola: borrow QueueCap) -> Int`
+
+- **Descripción:** Número de mensajes listos para procesar en `cola`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qlen(q: QueueCap) -> Int {
+    return queue_len(q)
+}
+```
+
+#### `fn queue_dlq_len(cola: borrow QueueCap) -> Int`
+
+- **Descripción:** Número de mensajes aislados en la Dead-Letter Queue tras agotar `max_intentos`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qdlq(q: QueueCap) -> Int {
+    return queue_dlq_len(q)
+}
+```
+
+#### `fn queue_acked_count(cola: borrow QueueCap) -> Int`
+
+- **Descripción:** Total histórico de mensajes confirmados con `queue_ack`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qacked(q: QueueCap) -> Int {
+    return queue_acked_count(q)
+}
+```
+
+#### `fn queue_requeued_count(cola: borrow QueueCap) -> Int`
+
+- **Descripción:** Total histórico de reencolados (por `queue_nack` o por caída/retorno temprano vía `PERCEUS_DROP`).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_qreq(q: QueueCap) -> Int {
+    return queue_requeued_count(q)
+}
+```
 
 ### Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)
 
 Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `sftp_connect` | `fn sftp_connect(borrow NetCap, String, borrow FsCap) -> SftpCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `sftp_put` | `fn sftp_put(borrow SftpCap, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `sftp_get` | `fn sftp_get(borrow SftpCap, String) -> String` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `sftp_list` | `fn sftp_list(borrow SftpCap, String) -> List[String]` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `email_sandbox` | `fn email_sandbox(borrow NetCap, String, List[String], borrow FsCap) -> EmailCap` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `email_send` | `fn email_send(borrow EmailCap, String, String, String) -> Bool` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `email_sent_count` | `fn email_sent_count(borrow EmailCap) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn sftp_connect(net_cap: borrow NetCap, endpoint_sftp: String, fs_backing: borrow FsCap) -> SftpCap`
+
+- **Descripción:** Establece una capacidad `SftpCap` autorizada por `net_cap` con verificación automática de integridad SHA-256.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_sftp(net: NetCap, fs: FsCap) -> SftpCap {
+    return sftp_connect(net, "sftp.empresa.local:22", fs)
+}
+```
+
+#### `fn sftp_put(sftp_cap: borrow SftpCap, ruta_remota: String, contenido: String) -> Bool`
+
+- **Descripción:** Transfiere atómicamente `ruta_remota` junto a su huella criptográfica lateral `.sha256`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_sftp_put(s: SftpCap) -> Bool {
+    return sftp_put(s, "lote/facturas.json", "[]")
+}
+```
+
+#### `fn sftp_get(sftp_cap: borrow SftpCap, ruta_remota: String) -> String`
+
+- **Descripción:** Descarga `ruta_remota` verificando que su resumen SHA-256 coincida con el sidecar; falla si hubo corrupción o adulteración.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_sftp_get(s: SftpCap) -> String {
+    return sftp_get(s, "lote/facturas.json")
+}
+```
+
+#### `fn sftp_list(sftp_cap: borrow SftpCap, directorio_remoto: String) -> List[String]`
+
+- **Descripción:** Lista archivos remotos ocultando metadatos `.sha256` internos.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_sftp_ls(s: SftpCap) -> List[String] {
+    return sftp_list(s, "lote")
+}
+```
+
+#### `fn email_sandbox(net_cap: borrow NetCap, endpoint_smtp: String, dominios_permitidos: List[String], fs_outbox: borrow FsCap) -> EmailCap`
+
+- **Descripción:** Crea una pasarela `EmailCap` que bloquea el envío a cualquier dominio fuera de `dominios_permitidos` (anti-exfiltración por agentes).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_email_cap(net: NetCap, fs: FsCap) -> EmailCap {
+    return email_sandbox(net, "smtp.empresa.local:587", ["empresa.local"], fs)
+}
+```
+
+#### `fn email_send(email_cap: borrow EmailCap, destinatario: String, asunto: String, cuerpo: String) -> Bool`
+
+- **Descripción:** Envía un correo validando dominio autorizado y ausencia de inyección de cabeceras CRLF.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_email_send(em: EmailCap) -> Bool {
+    return email_send(em, "alertas@empresa.local", "Estado OK", "Sin incidencias")
+}
+```
+
+#### `fn email_sent_count(email_cap: borrow EmailCap) -> Int`
+
+- **Descripción:** Devuelve el número total de correos despachados a través de `email_cap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_email_cnt(em: EmailCap) -> Int {
+    return email_sent_count(em)
+}
+```
 
 ### Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)
 
 Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `matrix_zeros` | `fn matrix_zeros(Int, Int) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_fill` | `fn matrix_fill(Int, Int, Float) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_identity` | `fn matrix_identity(Int) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_from_list` | `fn matrix_from_list(Int, Int, List[Float]) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_to_list` | `fn matrix_to_list(borrow Matrix) -> List[Float]` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `matrix_rows` | `fn matrix_rows(borrow Matrix) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `matrix_cols` | `fn matrix_cols(borrow Matrix) -> Int` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `matrix_get` | `fn matrix_get(borrow Matrix, Int, Int) -> Float` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `matrix_set` | `fn matrix_set(unique Matrix, Int, Int, Float) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_scale` | `fn matrix_scale(unique Matrix, Float) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_relu` | `fn matrix_relu(unique Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_add` | `fn matrix_add(unique Matrix, borrow Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_sub` | `fn matrix_sub(unique Matrix, borrow Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_hadamard` | `fn matrix_hadamard(unique Matrix, borrow Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_matmul` | `fn matrix_matmul(borrow Matrix, borrow Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_transpose` | `fn matrix_transpose(borrow Matrix) -> unique Matrix` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `matrix_sum` | `fn matrix_sum(borrow Matrix) -> Float` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `matrix_dot` | `fn matrix_dot(borrow Matrix, borrow Matrix) -> Float` | Préstamo (`borrow` — sin transferencia de propiedad) |
+#### `fn matrix_zeros(filas: Int, columnas: Int) -> unique Matrix`
+
+- **Descripción:** Reserva una matriz 2D contigua `f64` inicializada a `0.0` con propiedad exclusiva `unique Matrix`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mzeros() -> unique Matrix {
+    return matrix_zeros(3, 3)
+}
+```
+
+#### `fn matrix_fill(filas: Int, columnas: Int, valor: Float) -> unique Matrix`
+
+- **Descripción:** Crea una `unique Matrix` de dimensiones `filas x columnas` rellena con `valor`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mfill() -> unique Matrix {
+    return matrix_fill(2, 4, 1.5)
+}
+```
+
+#### `fn matrix_identity(dimension_n: Int) -> unique Matrix`
+
+- **Descripción:** Construye la matriz identidad cuadrada `n x n` (`1.0` en la diagonal principal).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mid() -> unique Matrix {
+    return matrix_identity(4)
+}
+```
+
+#### `fn matrix_from_list(filas: Int, columnas: Int, valores_row_major: List[Float]) -> unique Matrix`
+
+- **Descripción:** Construye una `unique Matrix` validando que `valores_row_major.length == filas * columnas`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mfrom() -> unique Matrix {
+    return matrix_from_list(2, 2, [1.0, 2.0, 3.0, 4.0])
+}
+```
+
+#### `fn matrix_to_list(matriz: borrow Matrix) -> List[Float]`
+
+- **Descripción:** Exporta en orden *row-major* los elementos de `matriz` como `List[Float]` sin consumir la matriz.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mtolist(borrow m: Matrix) -> List[Float] {
+    return matrix_to_list(m)
+}
+```
+
+#### `fn matrix_rows(matriz: borrow Matrix) -> Int`
+
+- **Descripción:** Devuelve el número de filas de `matriz`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mrows(borrow m: Matrix) -> Int {
+    return matrix_rows(m)
+}
+```
+
+#### `fn matrix_cols(matriz: borrow Matrix) -> Int`
+
+- **Descripción:** Devuelve el número de columnas de `matriz`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mcols(borrow m: Matrix) -> Int {
+    return matrix_cols(m)
+}
+```
+
+#### `fn matrix_get(matriz: borrow Matrix, fila: Int, columna: Int) -> Float`
+
+- **Descripción:** Lee el elemento `(fila, columna)` verificando límites de índice.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mget(borrow m: Matrix) -> Float {
+    return matrix_get(m, 0, 0)
+}
+```
+
+#### `fn matrix_set(matriz: unique Matrix, fila: Int, columna: Int, valor: Float) -> unique Matrix`
+
+- **Descripción:** Actualiza `(fila, columna)` reutilizando el buffer *in-place* sin realojar memoria cuando Perceus garantiza unicidad.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mset(unique m: Matrix) -> unique Matrix {
+    return matrix_set(m, 0, 0, 9.0)
+}
+```
+
+#### `fn matrix_scale(matriz: unique Matrix, escalar: Float) -> unique Matrix`
+
+- **Descripción:** Multiplica cada elemento por `escalar` mutando el buffer contiguo *in-place* (cero copias).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mscale(unique m: Matrix) -> unique Matrix {
+    return matrix_scale(m, 0.5)
+}
+```
+
+#### `fn matrix_relu(matriz: unique Matrix) -> unique Matrix`
+
+- **Descripción:** Aplica la función de activación `max(0.0, x)` *in-place* sobre toda la matriz.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mrelu(unique m: Matrix) -> unique Matrix {
+    return matrix_relu(m)
+}
+```
+
+#### `fn matrix_add(acumulador: unique Matrix, sumando: borrow Matrix) -> unique Matrix`
+
+- **Descripción:** Suma elemento a elemento `acumulador + sumando` reutilizando el buffer de `acumulador`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_madd(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
+    return matrix_add(a, b)
+}
+```
+
+#### `fn matrix_sub(minuendo: unique Matrix, sustraendo: borrow Matrix) -> unique Matrix`
+
+- **Descripción:** Resta elemento a elemento `minuendo - sustraendo` *in-place* sobre `minuendo`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_msub(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
+    return matrix_sub(a, b)
+}
+```
+
+#### `fn matrix_hadamard(matriz_a: unique Matrix, matriz_b: borrow Matrix) -> unique Matrix`
+
+- **Descripción:** Calcula el producto elemento a elemento (Hadamard) reutilizando el buffer de `matriz_a`.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mhad(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
+    return matrix_hadamard(a, b)
+}
+```
+
+#### `fn matrix_matmul(izquierda: borrow Matrix, derecha: borrow Matrix) -> unique Matrix`
+
+- **Descripción:** Multiplicación matricial densa con recorrido `i-k-j` amigable con la caché L1/L2 (`izquierda.cols == derecha.rows`).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_matmul(borrow a: Matrix, borrow b: Matrix) -> unique Matrix {
+    return matrix_matmul(a, b)
+}
+```
+
+#### `fn matrix_transpose(matriz: borrow Matrix) -> unique Matrix`
+
+- **Descripción:** Devuelve una nueva `unique Matrix` transpuesta (`cols x rows`).
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_mtrans(borrow m: Matrix) -> unique Matrix {
+    return matrix_transpose(m)
+}
+```
+
+#### `fn matrix_sum(matriz: borrow Matrix) -> Float`
+
+- **Descripción:** Suma todos los elementos `f64` de `matriz`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_msum(borrow m: Matrix) -> Float {
+    return matrix_sum(m)
+}
+```
+
+#### `fn matrix_dot(matriz_a: borrow Matrix, matriz_b: borrow Matrix) -> Float`
+
+- **Descripción:** Producto interno de Frobenius entre dos matrices de idéntica dimensión.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -> Float {
+    return matrix_dot(a, b)
+}
+```
 
 ### Primitivas Base, Strings y Concurrencia
 
 Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.
 
-| Primitiva | Firma Estática | Semántica Lineal / Perceus |
-| :--- | :--- | :--- |
-| `recv` | `fn recv(ch: Channel[T]) -> T` | Recepción bloqueante tipada |
-| `send` | `fn send(ch: Channel[T], unique msg: T) -> Unit` | Transfiere propiedad al canal |
-| `channel` | `fn channel[T]() -> Channel[T]` | Canal Share-Nothing entre tasks |
-| `to_float` | `fn to_float(val: Int | Float | String) -> Float` | Conversión explícita |
-| `to_int` | `fn to_int(val: Int | Float | Bool | String) -> Int` | Conversión explícita |
-| `json_stringify` | `fn json_stringify(val: T) -> String` | JSON canónico determinista |
-| `to_string` | `fn to_string(val: T) -> String` | Polimórfica |
-| `print` | `fn print(val: T) -> Unit` | Polimórfica |
-| `normalize` | `fn normalize(unique Tensor) -> unique Tensor` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `compute` | `fn compute(unique Tensor, Int) -> unique Tensor` | Lineal (`unique` — movido/consumido o `Drop` automático Perceus) |
-| `calculate_metrics` | `fn calculate_metrics(borrow Tensor) -> Unit` | Préstamo (`borrow` — sin transferencia de propiedad) |
-| `str_starts_with` | `fn str_starts_with(String, String) -> Bool` | Valor puro / inmutable |
-| `str_slice` | `fn str_slice(String, Int, Int) -> String` | Valor puro / inmutable |
+#### `fn print(valor: T) -> Unit`
+
+- **Descripción:** Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.
+- **Memoria / Perceus:** Polimórfica
+
+```nokyma
+fn demo_print() {
+    print("Hola Nokyma")
+}
+```
+
+#### `fn to_string(valor: T) -> String`
+
+- **Descripción:** Convierte explícitamente cualquier valor primitivo, colección o estructura a su representación `String`.
+- **Memoria / Perceus:** Polimórfica
+
+```nokyma
+fn demo_to_string(n: Int) -> String {
+    return "total=" + to_string(n)
+}
+```
+
+#### `fn json_stringify(valor: T) -> String`
+
+- **Descripción:** Serializa cualquier valor, `struct` o lista a JSON RFC 8259 canónico con claves ordenadas lexicográficamente.
+- **Memoria / Perceus:** JSON canónico determinista
+
+```nokyma
+struct Evento { id: String, ok: Bool }
+fn demo_stringify(e: Evento) -> String {
+    return json_stringify(e)
+}
+```
+
+#### `fn to_int(valor: Int | Float | Bool | String) -> Int`
+
+- **Descripción:** Convierte un `Int`, `Float` (truncado), `Bool` (1/0) o `String` numérico a `Int`; falla en runtime si el texto no es entero válido.
+- **Memoria / Perceus:** Conversión explícita
+
+```nokyma
+fn demo_to_int() -> Int {
+    return to_int("42")
+}
+```
+
+#### `fn to_float(valor: Int | Float | String) -> Float`
+
+- **Descripción:** Convierte un `Int`, `Float` o `String` decimal a `Float` IEEE-754 de 64 bits.
+- **Memoria / Perceus:** Conversión explícita
+
+```nokyma
+fn demo_to_float() -> Float {
+    return to_float("19.95")
+}
+```
+
+#### `fn channel[T]() -> Channel[T]`
+
+- **Descripción:** Crea un canal tipado `Channel[T]` seguro entre hilos para concurrencia Share-Nothing sin `Mutex` expuestos.
+- **Memoria / Perceus:** Canal Share-Nothing entre tasks
+
+```nokyma
+fn demo_channel() -> Int {
+    let ch: Channel[Int] = channel()
+    send(ch, 7)
+    return recv(ch)
+}
+```
+
+#### `fn send(canal: Channel[T], mensaje: unique T) -> Unit`
+
+- **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
+- **Memoria / Perceus:** Transfiere propiedad al canal
+
+```nokyma
+fn demo_send(ch: Channel[String]) {
+    send(ch, "listo")
+}
+```
+
+#### `fn recv(canal: Channel[T]) -> T`
+
+- **Descripción:** Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.
+- **Memoria / Perceus:** Recepción bloqueante tipada
+
+```nokyma
+fn demo_recv(ch: Channel[Int]) -> Int {
+    return recv(ch)
+}
+```
+
+#### `fn normalize(tensor: unique Tensor) -> unique Tensor`
+
+- **Descripción:** Normaliza un `unique Tensor` unidimensional consumiendo y devolviendo su propiedad exclusiva.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_norm(unique t: Tensor) -> unique Tensor {
+    return normalize(t)
+}
+```
+
+#### `fn compute(tensor: unique Tensor, factor: Int) -> unique Tensor`
+
+- **Descripción:** Aplica transformación escalar por `factor` sobre un `unique Tensor` reutilizando su memoria lineal.
+- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+
+```nokyma
+fn demo_compute(unique t: Tensor) -> unique Tensor {
+    return compute(t, 3)
+}
+```
+
+#### `fn calculate_metrics(tensor: borrow Tensor) -> Unit`
+
+- **Descripción:** Inspecciona métricas de un `Tensor` en modo lectura (`borrow`) sin consumir su propiedad.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_metrics(borrow t: Tensor) {
+    calculate_metrics(t)
+}
+```
+
+#### `fn str_starts_with(texto: String, prefijo: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si `texto` comienza exactamente por `prefijo` (ideal para enrutadores HTTP verticales).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_starts(ruta: String) -> Bool {
+    return str_starts_with(ruta, "/pets/")
+}
+```
+
+#### `fn str_slice(texto: String, inicio_char: Int, fin_char: Int) -> String`
+
+- **Descripción:** Extrae de forma segura sobre caracteres UTF-8 la subcadena `[inicio_char..fin_char)` acotando índices fuera de rango.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_slice() -> String {
+    return str_slice("/pets/pet-01", 6, 12)
+}
+```
 

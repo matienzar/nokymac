@@ -1,4 +1,8 @@
+//! Generador de referencia de la librería estándar (`stdlib_reference.md`) enriquecido con
+//! nombres semánticos de parámetros, explicaciones de comportamiento y ejemplos `.nk` compilados.
+
 use crate::mcp::introspect::format_type_expr;
+use crate::stdlib::docs_catalog::lookup_primitive_doc;
 use crate::stdlib::{self, StdlibSignature};
 
 pub struct StdlibCategory {
@@ -11,6 +15,8 @@ pub struct StdlibFnDoc {
     pub name: String,
     pub signature: String,
     pub linear_note: &'static str,
+    pub summary: &'static str,
+    pub example: &'static str,
 }
 
 fn categorize_fn(name: &str) -> &'static str {
@@ -100,7 +106,20 @@ fn category_description(cat: &str) -> &'static str {
 }
 
 fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
-    let params_str: Vec<String> = sig.params.iter().map(format_type_expr).collect();
+    let meta = lookup_primitive_doc(sig.name);
+    let params_str: Vec<String> = sig
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, ty)| {
+            let ty_s = format_type_expr(ty);
+            if let Some(pname) = meta.and_then(|m| m.param_names.get(i).copied()) {
+                format!("{}: {}", pname, ty_s)
+            } else {
+                format!("arg{}: {}", i, ty_s)
+            }
+        })
+        .collect();
     let ret_str = format_type_expr(&sig.return_type);
     let full = format!("fn {}({}) -> {}", sig.name, params_str.join(", "), ret_str);
     let has_unique = full.contains("unique ");
@@ -115,6 +134,19 @@ fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
         name: sig.name.to_string(),
         signature: full,
         linear_note,
+        summary: meta.map(|m| m.summary).unwrap_or("Primitiva nativa de la librería estándar."),
+        example: meta.map(|m| m.example).unwrap_or(""),
+    }
+}
+
+fn build_poly_doc(name: &'static str, sig: &'static str, linear_note: &'static str) -> StdlibFnDoc {
+    let meta = lookup_primitive_doc(name);
+    StdlibFnDoc {
+        name: name.into(),
+        signature: sig.into(),
+        linear_note,
+        summary: meta.map(|m| m.summary).unwrap_or("Primitiva polimórfica."),
+        example: meta.map(|m| m.example).unwrap_or(""),
     }
 }
 
@@ -148,34 +180,27 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
         if cat == "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)" {
             fns.insert(
                 0,
-                StdlibFnDoc {
-                    name: "http_json".into(),
-                    signature: "fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit".into(),
-                    linear_note: "Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)",
-                },
+                build_poly_doc(
+                    "http_json",
+                    "fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit",
+                    "Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)",
+                ),
             );
         }
 
         if cat == "Primitivas Base, Strings y Concurrencia" {
             let polymorphic = [
-                ("print", "fn print(val: T) -> Unit", "Polimórfica"),
-                ("to_string", "fn to_string(val: T) -> String", "Polimórfica"),
-                ("json_stringify", "fn json_stringify(val: T) -> String", "JSON canónico determinista"),
-                ("to_int", "fn to_int(val: Int | Float | Bool | String) -> Int", "Conversión explícita"),
-                ("to_float", "fn to_float(val: Int | Float | String) -> Float", "Conversión explícita"),
+                ("print", "fn print(valor: T) -> Unit", "Polimórfica"),
+                ("to_string", "fn to_string(valor: T) -> String", "Polimórfica"),
+                ("json_stringify", "fn json_stringify(valor: T) -> String", "JSON canónico determinista"),
+                ("to_int", "fn to_int(valor: Int | Float | Bool | String) -> Int", "Conversión explícita"),
+                ("to_float", "fn to_float(valor: Int | Float | String) -> Float", "Conversión explícita"),
                 ("channel", "fn channel[T]() -> Channel[T]", "Canal Share-Nothing entre tasks"),
-                ("send", "fn send(ch: Channel[T], unique msg: T) -> Unit", "Transfiere propiedad al canal"),
-                ("recv", "fn recv(ch: Channel[T]) -> T", "Recepción bloqueante tipada"),
+                ("send", "fn send(canal: Channel[T], mensaje: unique T) -> Unit", "Transfiere propiedad al canal"),
+                ("recv", "fn recv(canal: Channel[T]) -> T", "Recepción bloqueante tipada"),
             ];
-            for (n, s, note) in polymorphic {
-                fns.insert(
-                    0,
-                    StdlibFnDoc {
-                        name: n.into(),
-                        signature: s.into(),
-                        linear_note: note,
-                    },
-                );
+            for (n, s, note) in polymorphic.into_iter().rev() {
+                fns.insert(0, build_poly_doc(n, s, note));
             }
         }
 
@@ -192,9 +217,9 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 }
 
 pub fn render_stdlib_markdown() -> String {
-    let mut md = String::new();
+    let mut md = String::with_capacity(65536);
     md.push_str("# Referencia Completa de la Librería Estándar (`nokymac stdlib`)\n\n");
-    md.push_str("> Documento autogenerado directamente desde la tabla de símbolos del compilador (`nokymac doc`).\n\n");
+    md.push_str("> Documento autogenerado desde la tabla de símbolos del compilador y el catálogo semántico verificado (`nokymac doc`). Todas las firmas incluyen nombres explícitos de parámetros, semántica de memoria Perceus y ejemplos `.nk` compilados.\n\n");
 
     md.push_str("## 1. Capacidades y Recursos Lineales Opacos\n\n");
     md.push_str("| Tipo Opaco | Rol de Seguridad / Memoria |\n| :--- | :--- |\n");
@@ -203,6 +228,7 @@ pub fn render_stdlib_markdown() -> String {
             "FsCap" => "Capacidad de sistema de ficheros confinada a un directorio raíz canónico.",
             "NetCap" => "Capacidad de red confinada a una lista blanca explícita de `host:puerto`.",
             "EnvCap" => "Capacidad de lectura de variables de entorno restringida por lista blanca.",
+            "ConfigCap" => "Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`).",
             "PgCap" => "Capacidad de conexión autenticada (SCRAM-SHA-256) a PostgreSQL v3.0.",
             "PgTx" => "Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`.",
             "MongoCap" => "Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`).",
@@ -236,17 +262,19 @@ pub fn render_stdlib_markdown() -> String {
         md.push_str(&format!("- **`{}`** = `{}`\n", enum_name, vars.join(" | ")));
     }
 
-    md.push_str("\n## 3. Catálogo de Primitivas por Dominio\n\n");
+    md.push_str("\n## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso\n\n");
     for cat in collect_stdlib_categories() {
         md.push_str(&format!("### {}\n\n{}\n\n", cat.title, cat.description));
-        md.push_str("| Primitiva | Firma Estática | Semántica Lineal / Perceus |\n| :--- | :--- | :--- |\n");
         for f in cat.functions {
-            md.push_str(&format!(
-                "| `{}` | `{}` | {} |\n",
-                f.name, f.signature, f.linear_note
-            ));
+            md.push_str(&format!("#### `{}`\n\n", f.signature));
+            md.push_str(&format!("- **Descripción:** {}\n", f.summary));
+            md.push_str(&format!("- **Memoria / Perceus:** {}\n\n", f.linear_note));
+            if !f.example.is_empty() {
+                md.push_str("```nokyma\n");
+                md.push_str(f.example);
+                md.push_str("\n```\n\n");
+            }
         }
-        md.push('\n');
     }
 
     md

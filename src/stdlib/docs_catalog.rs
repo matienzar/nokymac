@@ -1,0 +1,765 @@
+//! Catálogo semántico exhaustivo de todas las primitivas de `nokymac stdlib`.
+//!
+//! Proporciona nombres explícitos de parámetros, descripciones de comportamiento/seguridad
+//! y ejemplos `.nk` compilables verificados por `tests/p3_04_stdlib_catalog_rustdoc_and_jsonl.rs`,
+//! sirviendo como fuente única tanto para la documentación humana (`stdlib_reference.md`, `index.html`)
+//! como para el corpus de entrenamiento y contexto de LLMs (`llms-full.txt`, `llm_training_examples.jsonl`).
+
+/// Metadatos semánticos y ejemplo ejecutable/compilable para una primitiva nativa de Nokyma.
+#[derive(Debug, Clone, Copy)]
+pub struct PrimitiveDocMeta {
+    pub name: &'static str,
+    pub param_names: &'static [&'static str],
+    pub summary: &'static str,
+    pub example: &'static str,
+}
+
+/// Busca la documentación estructurada de cualquier primitiva fija o polimórfica por su nombre.
+pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
+    ALL_PRIMITIVE_DOCS.iter().copied().find(|d| d.name == name)
+}
+
+/// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
+pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Polimórficas y Concurrencia Base (9) ---
+    PrimitiveDocMeta {
+        name: "print",
+        param_names: &["valor"],
+        summary: "Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.",
+        example: "fn demo_print() {\n    print(\"Hola Nokyma\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "to_string",
+        param_names: &["valor"],
+        summary: "Convierte explícitamente cualquier valor primitivo, colección o estructura a su representación `String`.",
+        example: "fn demo_to_string(n: Int) -> String {\n    return \"total=\" + to_string(n)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_stringify",
+        param_names: &["valor"],
+        summary: "Serializa cualquier valor, `struct` o lista a JSON RFC 8259 canónico con claves ordenadas lexicográficamente.",
+        example: "struct Evento { id: String, ok: Bool }\nfn demo_stringify(e: Evento) -> String {\n    return json_stringify(e)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_json",
+        param_names: &["reply", "status", "payload"],
+        summary: "Consume el token lineal `unique HttpReply` enviando un `struct` o `List[Struct]` serializado a JSON canónico sin escapes manuales y registra su esquema en OpenAPI 3.1.",
+        example: "struct RespOk { ok: Bool }\nfn demo_http_json(unique reply: HttpReply) {\n    reply |> http_json(200, RespOk { ok: true })\n}",
+    },
+    PrimitiveDocMeta {
+        name: "to_int",
+        param_names: &["valor"],
+        summary: "Convierte un `Int`, `Float` (truncado), `Bool` (1/0) o `String` numérico a `Int`; falla en runtime si el texto no es entero válido.",
+        example: "fn demo_to_int() -> Int {\n    return to_int(\"42\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "to_float",
+        param_names: &["valor"],
+        summary: "Convierte un `Int`, `Float` o `String` decimal a `Float` IEEE-754 de 64 bits.",
+        example: "fn demo_to_float() -> Float {\n    return to_float(\"19.95\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "channel",
+        param_names: &[],
+        summary: "Crea un canal tipado `Channel[T]` seguro entre hilos para concurrencia Share-Nothing sin `Mutex` expuestos.",
+        example: "fn demo_channel() -> Int {\n    let ch: Channel[Int] = channel()\n    send(ch, 7)\n    return recv(ch)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "send",
+        param_names: &["canal", "mensaje"],
+        summary: "Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).",
+        example: "fn demo_send(ch: Channel[String]) {\n    send(ch, \"listo\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "recv",
+        param_names: &["canal"],
+        summary: "Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.",
+        example: "fn demo_recv(ch: Channel[Int]) -> Int {\n    return recv(ch)\n}",
+    },
+    // --- Tensores Legacy v1.0 (3) ---
+    PrimitiveDocMeta {
+        name: "normalize",
+        param_names: &["tensor"],
+        summary: "Normaliza un `unique Tensor` unidimensional consumiendo y devolviendo su propiedad exclusiva.",
+        example: "fn demo_norm(unique t: Tensor) -> unique Tensor {\n    return normalize(t)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "compute",
+        param_names: &["tensor", "factor"],
+        summary: "Aplica transformación escalar por `factor` sobre un `unique Tensor` reutilizando su memoria lineal.",
+        example: "fn demo_compute(unique t: Tensor) -> unique Tensor {\n    return compute(t, 3)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "calculate_metrics",
+        param_names: &["tensor"],
+        summary: "Inspecciona métricas de un `Tensor` en modo lectura (`borrow`) sin consumir su propiedad.",
+        example: "fn demo_metrics(borrow t: Tensor) {\n    calculate_metrics(t)\n}",
+    },
+    // --- Strings para Enrutamiento REST (2) ---
+    PrimitiveDocMeta {
+        name: "str_starts_with",
+        param_names: &["texto", "prefijo"],
+        summary: "Devuelve `true` si `texto` comienza exactamente por `prefijo` (ideal para enrutadores HTTP verticales).",
+        example: "fn demo_starts(ruta: String) -> Bool {\n    return str_starts_with(ruta, \"/pets/\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_slice",
+        param_names: &["texto", "inicio_char", "fin_char"],
+        summary: "Extrae de forma segura sobre caracteres UTF-8 la subcadena `[inicio_char..fin_char)` acotando índices fuera de rango.",
+        example: "fn demo_slice() -> String {\n    return str_slice(\"/pets/pet-01\", 6, 12)\n}",
+    },
+    // --- Capacidades Zero-Trust: FsCap, NetCap, EnvCap (9) ---
+    PrimitiveDocMeta {
+        name: "fs_sandbox",
+        param_names: &["ruta_raiz"],
+        summary: "Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.",
+        example: "fn demo_fs() -> FsCap {\n    return fs_sandbox(\"./sandbox_datos\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_narrow",
+        param_names: &["cap_padre", "subdirectorio"],
+        summary: "Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).",
+        example: "fn demo_fs_narrow(cap: FsCap) -> FsCap {\n    return fs_narrow(cap, \"logs\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_readonly",
+        param_names: &["cap"],
+        summary: "Transforma una capacidad `FsCap` en inmutable de solo lectura; cualquier intento posterior de escritura o borrado fallará.",
+        example: "fn demo_fs_ro(cap: FsCap) -> FsCap {\n    return fs_readonly(cap)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_is_readonly",
+        param_names: &["cap"],
+        summary: "Consulta si la capacidad `FsCap` está marcada en modo de solo lectura.",
+        example: "fn demo_is_ro(cap: FsCap) -> Bool {\n    return fs_is_readonly(cap)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "net_sandbox",
+        param_names: &["endpoints_permitidos"],
+        summary: "Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.",
+        example: "fn demo_net() -> NetCap {\n    return net_sandbox([\"127.0.0.1:5432\", \"127.0.0.1:8080\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "net_narrow",
+        param_names: &["cap_padre", "subconjunto_endpoints"],
+        summary: "Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.",
+        example: "fn demo_net_narrow(net: NetCap) -> NetCap {\n    return net_narrow(net, [\"127.0.0.1:5432\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "net_allows",
+        param_names: &["cap", "endpoint"],
+        summary: "Verifica sin abrir socket si `endpoint` (`host:puerto`) está autorizado por `cap`.",
+        example: "fn demo_net_allows(net: NetCap) -> Bool {\n    return net_allows(net, \"127.0.0.1:5432\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "env_sandbox",
+        param_names: &["variables_permitidas"],
+        summary: "Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.",
+        example: "fn demo_env() -> EnvCap {\n    return env_sandbox([\"NOKYMA_STAGE\", \"API_SECRET\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "env_get_or",
+        param_names: &["env_cap", "nombre_var", "valor_defecto"],
+        summary: "Lee `nombre_var` si está autorizada en `env_cap` (devolviendo `valor_defecto` si no está definida); falla si `nombre_var` no fue autorizada.",
+        example: "fn demo_env_get(env: EnvCap) -> String {\n    return env_get_or(env, \"NOKYMA_STAGE\", \"dev\")\n}",
+    },
+    // --- Configuración Multi-Stage CI/CD: ConfigCap (7) ---
+    PrimitiveDocMeta {
+        name: "config_load",
+        param_names: &["fs_config_dir", "env_cap", "stage"],
+        summary: "Fusiona jerárquicamente `default.json` + `<stage>.json` + overrides `NOKYMA_CFG__*` de `env_cap`, abortando si hay conflictos de tipo entre stages.",
+        example: "fn demo_cfg(fs: FsCap, env: EnvCap) -> ConfigCap {\n    return config_load(fs, env, \"prod\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_stage",
+        param_names: &["cfg"],
+        summary: "Devuelve el identificador del stage activo (`dev`, `staging`, `prod`, etc.) cargado en `cfg`.",
+        example: "fn demo_cfg_stage(cfg: ConfigCap) -> String {\n    return config_stage(cfg)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_has",
+        param_names: &["cfg", "ruta_clave"],
+        summary: "Comprueba si existe la ruta jerárquica separada por puntos (ej. `\"postgres.endpoint\"`) en `cfg`.",
+        example: "fn demo_cfg_has(cfg: ConfigCap) -> Bool {\n    return config_has(cfg, \"postgres.endpoint\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_str",
+        param_names: &["cfg", "ruta_clave"],
+        summary: "Extrae un parámetro `String` por ruta punteada desde `cfg`; falla descriptivamente si falta o tiene otro tipo.",
+        example: "fn demo_cfg_str(cfg: ConfigCap) -> String {\n    return config_str(cfg, \"postgres.endpoint\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_int",
+        param_names: &["cfg", "ruta_clave"],
+        summary: "Extrae un parámetro entero `Int` por ruta punteada desde `cfg`.",
+        example: "fn demo_cfg_int(cfg: ConfigCap) -> Int {\n    return config_int(cfg, \"outbox.batch_size\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_float",
+        param_names: &["cfg", "ruta_clave"],
+        summary: "Extrae un parámetro numérico `Float` por ruta punteada desde `cfg`.",
+        example: "fn demo_cfg_float(cfg: ConfigCap) -> Float {\n    return config_float(cfg, \"app.timeout_sec\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "config_bool",
+        param_names: &["cfg", "ruta_clave"],
+        summary: "Extrae un flag booleano `Bool` por ruta punteada desde `cfg`.",
+        example: "fn demo_cfg_bool(cfg: ConfigCap) -> Bool {\n    return config_bool(cfg, \"outbox.auto_relay\")\n}",
+    },
+    // --- Criptografía e Integridad Multi-Agente (5) ---
+    PrimitiveDocMeta {
+        name: "sha256",
+        param_names: &["mensaje"],
+        summary: "Calcula el resumen criptográfico SHA-256 (FIPS 180-4) en hexadecimal minúsculas.",
+        example: "fn demo_sha() -> String {\n    return sha256(\"payload-canonico\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "hmac_sha256",
+        param_names: &["clave_secreta", "mensaje"],
+        summary: "Calcula el código de autenticación HMAC-SHA256 (RFC 2104) en hexadecimal.",
+        example: "fn demo_hmac() -> String {\n    return hmac_sha256(\"clave-secreta-segura\", \"orden:100\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "constant_time_eq",
+        param_names: &["a", "b"],
+        summary: "Compara dos cadenas en tiempo constante mitigando ataques de canal lateral por temporización sobre tokens o firmas.",
+        example: "fn demo_ct_eq(tok: String, esperado: String) -> Bool {\n    return constant_time_eq(tok, esperado)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "seal_envelope",
+        param_names: &["secreto", "emisor_id", "secuencia", "payload"],
+        summary: "Empaqueta y firma con HMAC-SHA256 un sobre inter-agente con número de secuencia monótono anti-replay (`secreto.length >= 8`).",
+        example: "fn demo_seal() -> String {\n    return seal_envelope(\"secreto-malla-01\", \"agente-a\", 1, \"{\\\"cmd\\\":\\\"ping\\\"}\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "verify_envelope",
+        param_names: &["secreto", "sobre_json", "min_secuencia"],
+        summary: "Verifica autenticidad HMAC y que `seq >= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.",
+        example: "fn demo_verify(sobre: String) -> String {\n    return match verify_envelope(\"secreto-malla-01\", sobre, 1) {\n        EnvelopeResult::Verified(emisor, _seq, carga) => emisor + \":\" + carga,\n        EnvelopeResult::Rejected(err) => \"ERR:\" + err,\n    }\n}",
+    },
+    // --- Motor Matricial 2D + Perceus In-Place (18) ---
+    PrimitiveDocMeta {
+        name: "matrix_zeros",
+        param_names: &["filas", "columnas"],
+        summary: "Reserva una matriz 2D contigua `f64` inicializada a `0.0` con propiedad exclusiva `unique Matrix`.",
+        example: "fn demo_mzeros() -> unique Matrix {\n    return matrix_zeros(3, 3)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_fill",
+        param_names: &["filas", "columnas", "valor"],
+        summary: "Crea una `unique Matrix` de dimensiones `filas x columnas` rellena con `valor`.",
+        example: "fn demo_mfill() -> unique Matrix {\n    return matrix_fill(2, 4, 1.5)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_identity",
+        param_names: &["dimension_n"],
+        summary: "Construye la matriz identidad cuadrada `n x n` (`1.0` en la diagonal principal).",
+        example: "fn demo_mid() -> unique Matrix {\n    return matrix_identity(4)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_from_list",
+        param_names: &["filas", "columnas", "valores_row_major"],
+        summary: "Construye una `unique Matrix` validando que `valores_row_major.length == filas * columnas`.",
+        example: "fn demo_mfrom() -> unique Matrix {\n    return matrix_from_list(2, 2, [1.0, 2.0, 3.0, 4.0])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_to_list",
+        param_names: &["matriz"],
+        summary: "Exporta en orden *row-major* los elementos de `matriz` como `List[Float]` sin consumir la matriz.",
+        example: "fn demo_mtolist(borrow m: Matrix) -> List[Float] {\n    return matrix_to_list(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_rows",
+        param_names: &["matriz"],
+        summary: "Devuelve el número de filas de `matriz`.",
+        example: "fn demo_mrows(borrow m: Matrix) -> Int {\n    return matrix_rows(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_cols",
+        param_names: &["matriz"],
+        summary: "Devuelve el número de columnas de `matriz`.",
+        example: "fn demo_mcols(borrow m: Matrix) -> Int {\n    return matrix_cols(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_get",
+        param_names: &["matriz", "fila", "columna"],
+        summary: "Lee el elemento `(fila, columna)` verificando límites de índice.",
+        example: "fn demo_mget(borrow m: Matrix) -> Float {\n    return matrix_get(m, 0, 0)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_set",
+        param_names: &["matriz", "fila", "columna", "valor"],
+        summary: "Actualiza `(fila, columna)` reutilizando el buffer *in-place* sin realojar memoria cuando Perceus garantiza unicidad.",
+        example: "fn demo_mset(unique m: Matrix) -> unique Matrix {\n    return matrix_set(m, 0, 0, 9.0)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_scale",
+        param_names: &["matriz", "escalar"],
+        summary: "Multiplica cada elemento por `escalar` mutando el buffer contiguo *in-place* (cero copias).",
+        example: "fn demo_mscale(unique m: Matrix) -> unique Matrix {\n    return matrix_scale(m, 0.5)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_relu",
+        param_names: &["matriz"],
+        summary: "Aplica la función de activación `max(0.0, x)` *in-place* sobre toda la matriz.",
+        example: "fn demo_mrelu(unique m: Matrix) -> unique Matrix {\n    return matrix_relu(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_add",
+        param_names: &["acumulador", "sumando"],
+        summary: "Suma elemento a elemento `acumulador + sumando` reutilizando el buffer de `acumulador`.",
+        example: "fn demo_madd(unique a: Matrix, borrow b: Matrix) -> unique Matrix {\n    return matrix_add(a, b)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_sub",
+        param_names: &["minuendo", "sustraendo"],
+        summary: "Resta elemento a elemento `minuendo - sustraendo` *in-place* sobre `minuendo`.",
+        example: "fn demo_msub(unique a: Matrix, borrow b: Matrix) -> unique Matrix {\n    return matrix_sub(a, b)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_hadamard",
+        param_names: &["matriz_a", "matriz_b"],
+        summary: "Calcula el producto elemento a elemento (Hadamard) reutilizando el buffer de `matriz_a`.",
+        example: "fn demo_mhad(unique a: Matrix, borrow b: Matrix) -> unique Matrix {\n    return matrix_hadamard(a, b)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_matmul",
+        param_names: &["izquierda", "derecha"],
+        summary: "Multiplicación matricial densa con recorrido `i-k-j` amigable con la caché L1/L2 (`izquierda.cols == derecha.rows`).",
+        example: "fn demo_matmul(borrow a: Matrix, borrow b: Matrix) -> unique Matrix {\n    return matrix_matmul(a, b)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_transpose",
+        param_names: &["matriz"],
+        summary: "Devuelve una nueva `unique Matrix` transpuesta (`cols x rows`).",
+        example: "fn demo_mtrans(borrow m: Matrix) -> unique Matrix {\n    return matrix_transpose(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_sum",
+        param_names: &["matriz"],
+        summary: "Suma todos los elementos `f64` de `matriz`.",
+        example: "fn demo_msum(borrow m: Matrix) -> Float {\n    return matrix_sum(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "matrix_dot",
+        param_names: &["matriz_a", "matriz_b"],
+        summary: "Producto interno de Frobenius entre dos matrices de idéntica dimensión.",
+        example: "fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -> Float {\n    return matrix_dot(a, b)\n}",
+    },
+    // --- Sistema de Ficheros Confinado FsCap (6) ---
+    PrimitiveDocMeta {
+        name: "fs_write_text",
+        param_names: &["fs_cap", "ruta_relativa", "contenido"],
+        summary: "Escribe `contenido` de forma atómica (`.tmp` + `rename`) dentro del sandbox `fs_cap`; rechaza capacidades de solo lectura.",
+        example: "fn demo_fswrite(fs: FsCap) -> Bool {\n    return fs_write_text(fs, \"notas.txt\", \"hola\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_append_text",
+        param_names: &["fs_cap", "ruta_relativa", "fragmento"],
+        summary: "Añade `fragmento` al final de un fichero confinado dentro de `fs_cap`.",
+        example: "fn demo_fsappend(fs: FsCap) -> Bool {\n    return fs_append_text(fs, \"audit.log\", \"evento\\n\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_read_text",
+        param_names: &["fs_cap", "ruta_relativa"],
+        summary: "Lee el contenido UTF-8 de `ruta_relativa` dentro de `fs_cap` respetando cuotas de memoria `VmLimits`.",
+        example: "fn demo_fsread(fs: FsCap) -> String {\n    return fs_read_text(fs, \"notas.txt\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_exists",
+        param_names: &["fs_cap", "ruta_relativa"],
+        summary: "Devuelve `true` si el archivo o carpeta `ruta_relativa` existe dentro del sandbox `fs_cap`.",
+        example: "fn demo_fsexists(fs: FsCap) -> Bool {\n    return fs_exists(fs, \"notas.txt\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_delete",
+        param_names: &["fs_cap", "ruta_relativa"],
+        summary: "Elimina un fichero dentro de `fs_cap` (bloqueado si `fs_cap` es `readonly`).",
+        example: "fn demo_fsdel(fs: FsCap) -> Bool {\n    return fs_delete(fs, \"temporal.txt\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "fs_list_dir",
+        param_names: &["fs_cap", "subruta_relativa"],
+        summary: "Lista en orden lexicográfico determinista los nombres de entrada dentro de `subruta_relativa` (`\".\"` para la raíz del sandbox).",
+        example: "fn demo_fslist(fs: FsCap) -> List[String] {\n    return fs_list_dir(fs, \".\")\n}",
+    },
+    // --- JSON Canónico Determinista RFC 8259 (9) ---
+    PrimitiveDocMeta {
+        name: "json_valid",
+        param_names: &["json_raw"],
+        summary: "Devuelve `true` si `json_raw` cumple estrictamente la gramática RFC 8259 sin lanzar error en caso negativo.",
+        example: "fn demo_jvalid(s: String) -> Bool {\n    return json_valid(s)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_canonicalize",
+        param_names: &["json_raw"],
+        summary: "Parsea y re-serializa `json_raw` sin espacios superfluos y con todas las claves ordenadas alfabéticamente (ideal antes de firmar con HMAC).",
+        example: "fn demo_jcanon() -> String {\n    return json_canonicalize(\"{\\\"b\\\":1,\\\"a\\\":2}\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_has_key",
+        param_names: &["json_objeto", "clave"],
+        summary: "Devuelve `true` si el objeto JSON raíz contiene la propiedad `clave`.",
+        example: "fn demo_jhas(doc: String) -> Bool {\n    return json_has_key(doc, \"price\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_get_str",
+        param_names: &["json_objeto", "clave"],
+        summary: "Extrae con validación de tipo el campo `String` asociado a `clave`.",
+        example: "fn demo_jstr(doc: String) -> String {\n    return json_get_str(doc, \"name\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_get_int",
+        param_names: &["json_objeto", "clave"],
+        summary: "Extrae como `Int` el campo numérico asociado a `clave`.",
+        example: "fn demo_jint(doc: String) -> Int {\n    return json_get_int(doc, \"id\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_get_float",
+        param_names: &["json_objeto", "clave"],
+        summary: "Extrae como `Float` el campo numérico asociado a `clave`.",
+        example: "fn demo_jfloat(doc: String) -> Float {\n    return json_get_float(doc, \"price\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_get_bool",
+        param_names: &["json_objeto", "clave"],
+        summary: "Extrae el valor booleano `Bool` asociado a `clave`.",
+        example: "fn demo_jbool(doc: String) -> Bool {\n    return json_get_bool(doc, \"published\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_array_len",
+        param_names: &["json_array"],
+        summary: "Devuelve el número de elementos de un array JSON (`\"[...]\"`).",
+        example: "fn demo_jarrlen(filas: String) -> Int {\n    return json_array_len(filas)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "json_array_get",
+        param_names: &["json_array", "indice"],
+        summary: "Devuelve como JSON canónico el elemento en la posición `indice` (`0 <= indice < len`) de un array JSON.",
+        example: "fn demo_jarrget(filas: String) -> String {\n    return json_array_get(filas, 0)\n}",
+    },
+    // --- Almacén Transaccional Lineal KvStore / KvTx (13) ---
+    PrimitiveDocMeta {
+        name: "kv_open",
+        param_names: &[],
+        summary: "Abre un almacén clave-valor transaccional aislado en memoria (`KvStore`).",
+        example: "fn demo_kvopen() -> KvStore {\n    return kv_open()\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_get",
+        param_names: &["store", "clave"],
+        summary: "Lee el valor confirmado de `clave` (o `\"\"` si no existe); no expone escrituras de transacciones aún sin `commit`.",
+        example: "fn demo_kvget(s: KvStore) -> String {\n    return kv_get(s, \"usuario:1\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_has",
+        param_names: &["store", "clave"],
+        summary: "Indica si `clave` existe en el estado confirmado de `store`.",
+        example: "fn demo_kvhas(s: KvStore) -> Bool {\n    return kv_has(s, \"usuario:1\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_len",
+        param_names: &["store"],
+        summary: "Devuelve el total de claves confirmadas en `store`.",
+        example: "fn demo_kvlen(s: KvStore) -> Int {\n    return kv_len(s)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_commit_count",
+        param_names: &["store"],
+        summary: "Contador de auditoría de transacciones confirmadas exitosamente sobre `store`.",
+        example: "fn demo_kvcommits(s: KvStore) -> Int {\n    return kv_commit_count(s)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_rollback_count",
+        param_names: &["store"],
+        summary: "Contador de auditoría de transacciones revertidas (explícitas o por `PERCEUS_DROP` automático en retornos tempranos).",
+        example: "fn demo_kvrollbacks(s: KvStore) -> Int {\n    return kv_rollback_count(s)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_begin",
+        param_names: &["store"],
+        summary: "Inicia una transacción lineal `unique KvTx`; si sale de ámbito sin `kv_commit`, Perceus la revierte automáticamente.",
+        example: "fn demo_kvbegin(s: KvStore) -> Bool {\n    let tx = kv_begin(s)\n    return kv_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_tx_put",
+        param_names: &["tx", "clave", "valor"],
+        summary: "Registra una escritura aislada en `unique KvTx` y devuelve la transacción lineal actualizada.",
+        example: "fn demo_kvput(s: KvStore) -> Bool {\n    let tx = kv_begin(s)\n    let tx = kv_tx_put(tx, \"k\", \"v\")\n    return kv_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_tx_delete",
+        param_names: &["tx", "clave"],
+        summary: "Registra el borrado de `clave` dentro de `unique KvTx`.",
+        example: "fn demo_kvdel(s: KvStore) -> Bool {\n    let tx = kv_begin(s)\n    let tx = kv_tx_delete(tx, \"k\")\n    return kv_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_commit",
+        param_names: &["tx"],
+        summary: "Consume definitivamente `unique KvTx` aplicando de forma atómica todos sus cambios en `KvStore`.",
+        example: "fn demo_kvcommit(unique tx: KvTx) -> Bool {\n    return kv_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_rollback",
+        param_names: &["tx"],
+        summary: "Consume `unique KvTx` descartando explícitamente todos sus cambios en borrador.",
+        example: "fn demo_kvrb(unique tx: KvTx) -> Bool {\n    return kv_rollback(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_save_snapshot",
+        param_names: &["store", "fs_cap", "ruta_relativa"],
+        summary: "Persiste de forma atómica el estado confirmado de `store` como JSON canónico dentro de `fs_cap`.",
+        example: "fn demo_kvsave(s: KvStore, fs: FsCap) -> Bool {\n    return kv_save_snapshot(s, fs, \"estado.json\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "kv_load_snapshot",
+        param_names: &["fs_cap", "ruta_relativa"],
+        summary: "Restaura un `KvStore` desde una instantánea JSON almacenada en `fs_cap`.",
+        example: "fn demo_kvload(fs: FsCap) -> KvStore {\n    return kv_load_snapshot(fs, \"estado.json\")\n}",
+    },
+    // --- HTTP/1.1 Cliente y Servidor sobre Sockets Reales (9) ---
+    PrimitiveDocMeta {
+        name: "http_listen",
+        param_names: &["net_cap", "direccion_bind"],
+        summary: "Abre un socket TCP servidor HTTP/1.1 en `direccion_bind` (ej. `\"127.0.0.1:0\"` o `\"0.0.0.0:8080\"`) previa validación de `net_cap`.",
+        example: "fn demo_listen(net: NetCap) -> HttpListener {\n    return http_listen(net, \"127.0.0.1:0\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_listener_addr",
+        param_names: &["listener"],
+        summary: "Devuelve el `host:puerto` real asignado por el sistema operativo a `listener`.",
+        example: "fn demo_addr(srv: HttpListener) -> String {\n    return http_listener_addr(srv)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_accept_once",
+        param_names: &["listener"],
+        summary: "Acepta una petición HTTP/1.1 devolviendo `HttpInbound::HttpReq(metodo, ruta, token_nokyma, cuerpo, unique HttpReply)`.",
+        example: "struct Pong { ok: Bool }\nfn demo_accept(srv: HttpListener) {\n    match http_accept_once(srv) {\n        HttpInbound::HttpReq(_m, _r, _t, _b, reply) => {\n            reply |> http_json(200, Pong { ok: true })\n        }\n    }\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_respond",
+        param_names: &["reply", "status", "cuerpo_json_raw"],
+        summary: "Consume `unique HttpReply` enviando un cuerpo JSON ya serializado (ej. proyecciones leídas directamente de MongoDB CQRS).",
+        example: "fn demo_respond(unique reply: HttpReply, doc: String) -> Bool {\n    return http_respond(reply, 200, doc)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_get",
+        param_names: &["net_cap", "url"],
+        summary: "Ejecuta una petición cliente `GET` hacia `url` verificando `net_cap` contra SSRF y devolviendo `HttpResult`.",
+        example: "fn demo_get(net: NetCap) -> HttpResult {\n    return http_get(net, \"http://127.0.0.1:8080/health\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_post_json",
+        param_names: &["net_cap", "url", "cuerpo_json", "token_nokyma"],
+        summary: "Ejecuta `POST` con `Content-Type: application/json` y cabecera `X-Nokyma-Token`.",
+        example: "fn demo_post(net: NetCap, body: String, tok: String) -> HttpResult {\n    return http_post_json(net, \"http://127.0.0.1:8080/pets\", body, tok)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_put_json",
+        param_names: &["net_cap", "url", "cuerpo_json", "token_nokyma"],
+        summary: "Ejecuta `PUT` con payload JSON y cabecera de autenticación `X-Nokyma-Token`.",
+        example: "fn demo_put(net: NetCap, body: String, tok: String) -> HttpResult {\n    return http_put_json(net, \"http://127.0.0.1:8080/pets/pet-1\", body, tok)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_delete",
+        param_names: &["net_cap", "url", "token_nokyma"],
+        summary: "Ejecuta `DELETE` sobre un recurso REST incluyendo `X-Nokyma-Token`.",
+        example: "fn demo_del(net: NetCap, tok: String) -> HttpResult {\n    return http_delete(net, \"http://127.0.0.1:8080/pets/pet-1\", tok)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_request",
+        param_names: &["net_cap", "metodo", "url", "cuerpo_opcional", "token_nokyma"],
+        summary: "Ejecuta cualquier verbo HTTP/1.1 (`PATCH`, `HEAD`, etc.) confinado por `net_cap`.",
+        example: "fn demo_req(net: NetCap) -> HttpResult {\n    return http_request(net, \"GET\", \"http://127.0.0.1:8080/health\", \"\", \"\")\n}",
+    },
+    // --- Colas Transaccionales Multi-Agente con DLQ (11) ---
+    PrimitiveDocMeta {
+        name: "queue_open",
+        param_names: &["max_intentos"],
+        summary: "Abre una cola concurrente `QueueCap` que deriva mensajes a la Dead-Letter Queue tras superar `max_intentos`.",
+        example: "fn demo_qopen() -> QueueCap {\n    return queue_open(3)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_push",
+        param_names: &["cola", "payload"],
+        summary: "Encola un mensaje al final de `cola`.",
+        example: "fn demo_qpush(q: QueueCap) -> Bool {\n    return queue_push(q, \"tarea-01\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_lease",
+        param_names: &["cola"],
+        summary: "Extrae un mensaje bajo contrato lineal `QueueLease::QueueItem(unique QueueMsg)`; si se libera sin `queue_ack`, se reencola automáticamente.",
+        example: "fn demo_qlease(q: QueueCap) -> Bool {\n    return match queue_lease(q) {\n        QueueLease::QueueEmpty => false,\n        QueueLease::QueueItem(msg) => queue_ack(msg),\n    }\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_msg_body",
+        param_names: &["mensaje"],
+        summary: "Inspecciona el contenido de texto de `QueueMsg` sin consumir el lease lineal.",
+        example: "fn demo_qbody(borrow m: QueueMsg) -> String {\n    return queue_msg_body(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_msg_attempts",
+        param_names: &["mensaje"],
+        summary: "Devuelve el número de entregas acumuladas por `mensaje`.",
+        example: "fn demo_qatt(borrow m: QueueMsg) -> Int {\n    return queue_msg_attempts(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_ack",
+        param_names: &["mensaje"],
+        summary: "Confirma el procesamiento exitoso consumiendo `unique QueueMsg`.",
+        example: "fn demo_qack(unique m: QueueMsg) -> Bool {\n    return queue_ack(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_nack",
+        param_names: &["mensaje"],
+        summary: "Rechaza explícitamente `unique QueueMsg` devolviéndolo a la cola o enviándolo a la DLQ si agotó reintentos.",
+        example: "fn demo_qnack(unique m: QueueMsg) -> Bool {\n    return queue_nack(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_len",
+        param_names: &["cola"],
+        summary: "Número de mensajes listos para procesar en `cola`.",
+        example: "fn demo_qlen(q: QueueCap) -> Int {\n    return queue_len(q)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_dlq_len",
+        param_names: &["cola"],
+        summary: "Número de mensajes aislados en la Dead-Letter Queue tras agotar `max_intentos`.",
+        example: "fn demo_qdlq(q: QueueCap) -> Int {\n    return queue_dlq_len(q)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_acked_count",
+        param_names: &["cola"],
+        summary: "Total histórico de mensajes confirmados con `queue_ack`.",
+        example: "fn demo_qacked(q: QueueCap) -> Int {\n    return queue_acked_count(q)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_requeued_count",
+        param_names: &["cola"],
+        summary: "Total histórico de reencolados (por `queue_nack` o por caída/retorno temprano vía `PERCEUS_DROP`).",
+        example: "fn demo_qreq(q: QueueCap) -> Int {\n    return queue_requeued_count(q)\n}",
+    },
+    // --- SFTP Verificado y Email Anti-Exfiltración (7) ---
+    PrimitiveDocMeta {
+        name: "sftp_connect",
+        param_names: &["net_cap", "endpoint_sftp", "fs_backing"],
+        summary: "Establece una capacidad `SftpCap` autorizada por `net_cap` con verificación automática de integridad SHA-256.",
+        example: "fn demo_sftp(net: NetCap, fs: FsCap) -> SftpCap {\n    return sftp_connect(net, \"sftp.empresa.local:22\", fs)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sftp_put",
+        param_names: &["sftp_cap", "ruta_remota", "contenido"],
+        summary: "Transfiere atómicamente `ruta_remota` junto a su huella criptográfica lateral `.sha256`.",
+        example: "fn demo_sftp_put(s: SftpCap) -> Bool {\n    return sftp_put(s, \"lote/facturas.json\", \"[]\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sftp_get",
+        param_names: &["sftp_cap", "ruta_remota"],
+        summary: "Descarga `ruta_remota` verificando que su resumen SHA-256 coincida con el sidecar; falla si hubo corrupción o adulteración.",
+        example: "fn demo_sftp_get(s: SftpCap) -> String {\n    return sftp_get(s, \"lote/facturas.json\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sftp_list",
+        param_names: &["sftp_cap", "directorio_remoto"],
+        summary: "Lista archivos remotos ocultando metadatos `.sha256` internos.",
+        example: "fn demo_sftp_ls(s: SftpCap) -> List[String] {\n    return sftp_list(s, \"lote\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "email_sandbox",
+        param_names: &["net_cap", "endpoint_smtp", "dominios_permitidos", "fs_outbox"],
+        summary: "Crea una pasarela `EmailCap` que bloquea el envío a cualquier dominio fuera de `dominios_permitidos` (anti-exfiltración por agentes).",
+        example: "fn demo_email_cap(net: NetCap, fs: FsCap) -> EmailCap {\n    return email_sandbox(net, \"smtp.empresa.local:587\", [\"empresa.local\"], fs)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "email_send",
+        param_names: &["email_cap", "destinatario", "asunto", "cuerpo"],
+        summary: "Envía un correo validando dominio autorizado y ausencia de inyección de cabeceras CRLF.",
+        example: "fn demo_email_send(em: EmailCap) -> Bool {\n    return email_send(em, \"alertas@empresa.local\", \"Estado OK\", \"Sin incidencias\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "email_sent_count",
+        param_names: &["email_cap"],
+        summary: "Devuelve el número total de correos despachados a través de `email_cap`.",
+        example: "fn demo_email_cnt(em: EmailCap) -> Int {\n    return email_sent_count(em)\n}",
+    },
+    // --- PostgreSQL v3.0 + Transacciones Lineales unique PgTx (8) ---
+    PrimitiveDocMeta {
+        name: "pg_connect",
+        param_names: &["net_cap", "endpoint", "usuario", "password", "base_datos"],
+        summary: "Autentica contra PostgreSQL v3.0 (Cleartext o SCRAM-SHA-256) tras verificar `net_cap` y devuelve `PgCap`.",
+        example: "fn demo_pg_conn(net: NetCap, pass: String) -> PgCap {\n    return pg_connect(net, \"127.0.0.1:5432\", \"nokyma\", pass, \"petshop\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_exec",
+        param_names: &["pg_cap", "sql_parametrizado", "parametros"],
+        summary: "Ejecuta DDL/DML con parámetros separados (`$1..$n` anti-inyección SQL) y devuelve el número de filas afectadas.",
+        example: "fn demo_pg_exec(pg: PgCap) -> Int {\n    return pg_exec(pg, \"UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)\", [\"1\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_query_json",
+        param_names: &["pg_cap", "sql_select", "parametros"],
+        summary: "Ejecuta un `SELECT` parametrizado decodificando tipos nativos de PostgreSQL en un array JSON canónico `\"[{...}]\"`.",
+        example: "fn demo_pg_query(pg: PgCap) -> String {\n    return pg_query_json(pg, \"SELECT id, name FROM pets WHERE status = $1\", [\"available\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_begin",
+        param_names: &["pg_cap"],
+        summary: "Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.",
+        example: "fn demo_pg_begin(pg: PgCap) -> Bool {\n    let tx = pg_begin(pg)\n    return pg_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_tx_exec",
+        param_names: &["tx", "sql_parametrizado", "parametros"],
+        summary: "Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.",
+        example: "fn demo_pg_tx_exec(pg: PgCap) -> Bool {\n    let tx = pg_begin(pg)\n    let tx = pg_tx_exec(tx, \"DELETE FROM pets WHERE id = $1\", [\"pet-1\"])\n    return pg_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_tx_query_json",
+        param_names: &["tx", "sql_select", "parametros"],
+        summary: "Ejecuta un `SELECT` en préstamo (`borrow PgTx`) viendo los cambios propios no confirmados de la transacción activa.",
+        example: "fn demo_pg_tx_q(borrow tx: PgTx) -> String {\n    return pg_tx_query_json(tx, \"SELECT id FROM pets WHERE id = $1\", [\"pet-1\"])\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_commit",
+        param_names: &["tx"],
+        summary: "Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).",
+        example: "fn demo_pg_commit(unique tx: PgTx) -> Bool {\n    return pg_commit(tx)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_rollback",
+        param_names: &["tx"],
+        summary: "Envía `ROLLBACK` explícito a PostgreSQL y consume `unique PgTx`.",
+        example: "fn demo_pg_rb(unique tx: PgTx) -> Bool {\n    return pg_rollback(tx)\n}",
+    },
+    // --- MongoDB 7 CQRS Read Model OP_MSG + BSON (5) ---
+    PrimitiveDocMeta {
+        name: "mongo_connect",
+        param_names: &["net_cap", "endpoint", "base_datos"],
+        summary: "Verifica `net_cap`, ejecuta `ping` sobre protocolo binario MongoDB `OP_MSG` (2013) y devuelve `MongoCap`.",
+        example: "fn demo_mongo_conn(net: NetCap) -> MongoCap {\n    return mongo_connect(net, \"127.0.0.1:27017\", \"petshop_cqrs\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "mongo_upsert_doc",
+        param_names: &["mongo_cap", "coleccion", "id_documento", "documento_json"],
+        summary: "Realiza un `upsert` idempotente (`_id = id_documento`) codificando `documento_json` a BSON binario (ideal para proyectar eventos Outbox).",
+        example: "fn demo_mongo_up(m: MongoCap, payload: String) -> Bool {\n    return mongo_upsert_doc(m, \"pets_view\", \"pet-1\", payload)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "mongo_find_one",
+        param_names: &["mongo_cap", "coleccion", "id_documento"],
+        summary: "Recupera por `_id` un documento de `coleccion` decodificado como JSON canónico (o `\"\"` si no existe).",
+        example: "fn demo_mongo_one(m: MongoCap) -> String {\n    return mongo_find_one(m, \"pets_view\", \"pet-1\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "mongo_find_all",
+        param_names: &["mongo_cap", "coleccion", "filtro_json"],
+        summary: "Consulta todos los documentos que cumplan `filtro_json` (`\"{}\"` para catálogo completo) devolviendo un array JSON canónico.",
+        example: "fn demo_mongo_all(m: MongoCap) -> String {\n    return mongo_find_all(m, \"pets_view\", \"{}\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "mongo_delete_one",
+        param_names: &["mongo_cap", "coleccion", "id_documento"],
+        summary: "Elimina por `_id` un documento de la proyección CQRS en `coleccion`.",
+        example: "fn demo_mongo_del(m: MongoCap) -> Bool {\n    return mongo_delete_one(m, \"pets_view\", \"pet-1\")\n}",
+    },
+];

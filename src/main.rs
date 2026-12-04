@@ -136,12 +136,13 @@ fn main() {
         match docgen::generate_api_docs(Path::new(&target_path), Path::new(&out_dir)) {
             Ok(summary) => {
                 println!(
-                    "✅ Documentación API generada en '{}': {} módulos, {} endpoints OpenAPI 3.1, {} primitivas stdlib, {} doctests compilados.",
+                    "✅ Documentación API y Corpus LLM generados en '{}': {} módulos, {} endpoints OpenAPI 3.1, {} primitivas stdlib, {} doctests compilados, {} ejemplos JSONL.",
                     summary.out_dir.display(),
                     summary.modules_documented,
                     summary.endpoints_discovered,
                     summary.stdlib_primitives,
-                    summary.doctests_verified
+                    summary.doctests_verified,
+                    summary.llm_training_pairs
                 );
                 return;
             }

@@ -1,11 +1,21 @@
+//! Motor de autogeneración documental (`nokymac doc`) para humanos y entrenamiento/RAG de LLMs.
+//!
+//! A partir del AST verificado y el catálogo semántico de `stdlib`, produce en una sola pasada:
+//! - `index.html`: portal interactivo listo para GitHub Pages.
+//! - `openapi.json`: especificación OpenAPI 3.1.0 con `components.schemas` reales.
+//! - `stdlib_reference.md` y `modules_reference.md`: referencias Markdown con ejemplos compilados.
+//! - `llms.txt`, `llms-full.txt` y `llm_training_examples.jsonl`: artefactos listos para ingesta directa y *fine-tuning* de modelos LLM.
+
 pub mod doctest;
 pub mod html;
+pub mod llm_corpus;
 pub mod openapi;
 pub mod stdlib_doc;
 
 use crate::frontend::{lexer, parser};
 use crate::mcp::introspect::{inspect_program, ModuleManifest};
 use doctest::verify_file_doctests;
+use llm_corpus::{render_llms_full_txt, render_llms_txt, render_training_jsonl};
 use openapi::{
     collect_structs_from_program, extract_endpoints_from_program, render_openapi_json,
     RestEndpointDoc,
@@ -15,6 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use stdlib_doc::{collect_stdlib_categories, render_stdlib_markdown};
 
+/// Resumen cuantitativo devuelto tras ejecutar `generate_api_docs`.
 #[derive(Debug)]
 pub struct DocGenSummary {
     pub out_dir: PathBuf,
@@ -22,6 +33,7 @@ pub struct DocGenSummary {
     pub endpoints_discovered: usize,
     pub stdlib_primitives: usize,
     pub doctests_verified: usize,
+    pub llm_training_pairs: usize,
 }
 
 fn collect_nk_files_sorted(target: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -106,13 +118,17 @@ fn render_modules_markdown(manifests: &[ModuleManifest], endpoints: &[RestEndpoi
 
 fn render_index_readme(summary: &DocGenSummary) -> String {
     format!(
-        "# Documentación de API Autogenerada (`nokymac doc`)\n\n\
+        "# Documentación de API y Corpus de Entrenamiento LLM (`nokymac doc`)\n\n\
 Esta carpeta es generada de forma determinista por el propio compilador **`nokymac doc`** y publicada automáticamente mediante GitHub Actions.\n\n\
-## Artefactos Incluidos\n\n\
-- [`index.html`](index.html) — Portal interactivo HTML (GitHub Pages) con buscador en tiempo real de primitivas, contratos, documentación `///` y rutas REST.\n\
+## Artefactos para Humanos\n\n\
+- [`index.html`](index.html) — Portal interactivo HTML (GitHub Pages) con buscador en tiempo real, parámetros nombrados y ejemplos `.nk`.\n\
 - [`openapi.json`](openapi.json) — Especificación **OpenAPI 3.1.0** con `components.schemas` tipados autodescubiertos desde el AST ({} endpoints).\n\
-- [`stdlib_reference.md`](stdlib_reference.md) — Referencia completa de la librería estándar ({} primitivas, capacidades Zero-Trust y tipos lineales Perceus).\n\
+- [`stdlib_reference.md`](stdlib_reference.md) — Referencia completa de las {} primitivas de la librería estándar con descripción y ejemplo compilado.\n\
 - [`modules_reference.md`](modules_reference.md) — Manifiestos de contratos Liskov, comentarios `///` y {} doctests compilados en {} módulos `.nk`.\n\n\
+## Artefactos AI-Ready (Entrenamiento SFT & Contexto RAG para LLMs)\n\n\
+- [`llms.txt`](llms.txt) — Índice estándar `llms.txt` para descubrimiento por agentes.\n\
+- [`llms-full.txt`](llms-full.txt) — Contexto autocontenido de un solo archivo con gramática, reglas Perceus y todos los ejemplos.\n\
+- [`llm_training_examples.jsonl`](llm_training_examples.jsonl) — Dataset JSON Lines con **{} ejemplos verificados por el compilador** listos para *fine-tuning* o RAG.\n\n\
 ## Regeneración Local\n\n\
 ```bash\n\
 cargo run -- doc --out docs/api demo\n\
@@ -120,15 +136,18 @@ cargo run -- doc --out docs/api demo\n\
         summary.endpoints_discovered,
         summary.stdlib_primitives,
         summary.doctests_verified,
-        summary.modules_documented
+        summary.modules_documented,
+        summary.llm_training_pairs
     )
 }
 
+/// Audita los archivos `.nk` en `target_path`, verifica sus doctests y escribe todos los artefactos en `out_dir`.
 pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSummary, String> {
     let mut nk_files = Vec::new();
     collect_nk_files_sorted(target_path, &mut nk_files)?;
 
     let mut manifests = Vec::with_capacity(nk_files.len());
+    let mut module_sources = Vec::with_capacity(nk_files.len());
     let mut endpoints = Vec::new();
     let mut known_structs = BTreeMap::new();
     let mut doctests_verified = 0usize;
@@ -146,7 +165,9 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         doctests_verified += verify_file_doctests(file, &prog)?;
         collect_structs_from_program(&prog, &mut known_structs);
         endpoints.extend(extract_endpoints_from_program(&display_name, &prog));
-        manifests.push(inspect_program(&display_name, &prog));
+        let manifest = inspect_program(&display_name, &prog);
+        module_sources.push((manifest.clone(), source));
+        manifests.push(manifest);
     }
 
     let categories = collect_stdlib_categories();
@@ -159,6 +180,14 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
     let modules_md = render_modules_markdown(&manifests, &endpoints);
     let openapi_json = render_openapi_json(&endpoints, &known_structs);
     let portal_html = html::render_portal_html(&manifests, &endpoints, &categories);
+    let llms_full_txt = render_llms_full_txt(&categories, &manifests, &endpoints);
+    let (training_jsonl, llm_training_pairs) = render_training_jsonl(&categories, &module_sources);
+    let llms_txt = render_llms_txt(
+        manifests.len(),
+        stdlib_primitives,
+        endpoints.len(),
+        llm_training_pairs,
+    );
 
     let summary = DocGenSummary {
         out_dir: out_dir.to_path_buf(),
@@ -166,6 +195,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         endpoints_discovered: endpoints.len(),
         stdlib_primitives,
         doctests_verified,
+        llm_training_pairs,
     };
     let readme_md = render_index_readme(&summary);
 
@@ -177,6 +207,12 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         .map_err(|e| format!("Error escribiendo openapi.json: {}", e))?;
     fs::write(out_dir.join("index.html"), portal_html)
         .map_err(|e| format!("Error escribiendo index.html: {}", e))?;
+    fs::write(out_dir.join("llms.txt"), llms_txt)
+        .map_err(|e| format!("Error escribiendo llms.txt: {}", e))?;
+    fs::write(out_dir.join("llms-full.txt"), llms_full_txt)
+        .map_err(|e| format!("Error escribiendo llms-full.txt: {}", e))?;
+    fs::write(out_dir.join("llm_training_examples.jsonl"), training_jsonl)
+        .map_err(|e| format!("Error escribiendo llm_training_examples.jsonl: {}", e))?;
     fs::write(out_dir.join("README.md"), readme_md)
         .map_err(|e| format!("Error escribiendo README.md: {}", e))?;
 

@@ -126,23 +126,25 @@
     <div class="nav-links">
       <a class="btn" href="#rest-api">REST OpenAPI 3.1 (PetShop CQRS)</a>
       <a class="btn" href="#modules">Módulos &amp; Contratos (.nk)</a>
-      <a class="btn" href="#stdlib">Librería Estándar &amp; Capacidades</a>
-      <a class="btn" href="openapi.json">Descargar openapi.json</a>
+      <a class="btn" href="#stdlib">Librería Estándar &amp; Ejemplos</a>
+      <a class="btn" href="openapi.json">openapi.json</a>
+      <a class="btn" href="llms.txt">llms.txt</a>
+      <a class="btn" href="llms-full.txt">llms-full.txt (Contexto Completo IA)</a>
+      <a class="btn" href="llm_training_examples.jsonl">llm_training_examples.jsonl (Corpus SFT/RAG)</a>
       <a class="btn" href="stdlib_reference.md">stdlib_reference.md</a>
-      <a class="btn" href="modules_reference.md">modules_reference.md</a>
-      <a class="btn" href="rustdoc/nokymac/index.html">Internals Compiler Rustdoc</a>
+      <a class="btn" href="rustdoc/nokymac/index.html">Compiler Internals (Rustdoc)</a>
     </div>
   </div>
 </header>
 <main class="container">
   <div class="stats">
-    <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST Descubiertos</div></div>
+    <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST + Schemas</div></div>
     <div class="stat-card"><div class="stat-num">19</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
-    <div class="stat-card"><div class="stat-num">121</div><div class="stat-label">Primitivas Nativas Stdlib</div></div>
-    <div class="stat-card"><div class="stat-num">Zero-Trust</div><div class="stat-label">FsCap · NetCap · EnvCap · PgTx</div></div>
+    <div class="stat-card"><div class="stat-num">121</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
+    <div class="stat-card"><div class="stat-num">SFT / RAG</div><div class="stat-label">llms-full.txt &amp; JSONL Ready</div></div>
   </div>
-  <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, endpoints REST, interfaces o capacidades (ej. PgTx, mongo_upsert_doc, /pets, PURE_COMPUTATION)..." />
-  <h2 id="rest-api">1. Endpoints REST Autodescubiertos (OpenAPI 3.1)</h2>
+  <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, parámetros, ejemplos, endpoints REST o capacidades (ej. pg_begin, ConfigCap, http_json, /pets, PURE_COMPUTATION)..." />
+  <h2 id="rest-api">1. Endpoints REST Autodescubiertos (OpenAPI 3.1 + Schemas)</h2>
   <div class="card filterable">
     <span class="badge badge-method">GET</span> <code>/health</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
   </div>
@@ -164,7 +166,7 @@
   <div class="card filterable">
     <span class="badge badge-method">DELETE</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
   </div>
-  <h2 id="modules">2. Manifiestos de Módulos y Contratos Liskov (<code>.nk</code>)</h2>
+  <h2 id="modules">2. Manifiestos de Módulos, Documentación <code>///</code> y Contratos Liskov</h2>
   <div class="card filterable">
     <h3><code>demo/concurrent_pipeline.nk</code></h3>
     <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
@@ -457,242 +459,507 @@ fn describir(r: RespuestaApi) -&gt; String
 fn main() -&gt; String
 </pre>
   </div>
-  <h2 id="stdlib">3. Referencia de Librería Estándar y Capacidades</h2>
+  <h2 id="stdlib">3. Referencia de Librería Estándar (Parámetros Nombrados + Ejemplos Compilados)</h2>
   <div class="card filterable">
     <h3>Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>fs_sandbox</code></td><td><code>fn fs_sandbox(String) -&gt; FsCap</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>fs_narrow</code></td><td><code>fn fs_narrow(borrow FsCap, String) -&gt; FsCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_readonly</code></td><td><code>fn fs_readonly(borrow FsCap) -&gt; FsCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_is_readonly</code></td><td><code>fn fs_is_readonly(borrow FsCap) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>net_sandbox</code></td><td><code>fn net_sandbox(List[String]) -&gt; NetCap</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>net_narrow</code></td><td><code>fn net_narrow(borrow NetCap, List[String]) -&gt; NetCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>net_allows</code></td><td><code>fn net_allows(borrow NetCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>env_sandbox</code></td><td><code>fn env_sandbox(List[String]) -&gt; EnvCap</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>env_get_or</code></td><td><code>fn env_get_or(borrow EnvCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn fs_sandbox(ruta_raiz: String) -&gt; FsCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fs() -&gt; FsCap {
+    return fs_sandbox(&quot;./sandbox_datos&quot;)
+}</pre></details></td><td><div>Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_narrow(cap_padre: borrow FsCap, subdirectorio: String) -&gt; FsCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fs_narrow(cap: FsCap) -&gt; FsCap {
+    return fs_narrow(cap, &quot;logs&quot;)
+}</pre></details></td><td><div>Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_readonly(cap: borrow FsCap) -&gt; FsCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fs_ro(cap: FsCap) -&gt; FsCap {
+    return fs_readonly(cap)
+}</pre></details></td><td><div>Transforma una capacidad `FsCap` en inmutable de solo lectura; cualquier intento posterior de escritura o borrado fallará.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_is_readonly(cap: borrow FsCap) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_is_ro(cap: FsCap) -&gt; Bool {
+    return fs_is_readonly(cap)
+}</pre></details></td><td><div>Consulta si la capacidad `FsCap` está marcada en modo de solo lectura.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn net_sandbox(endpoints_permitidos: List[String]) -&gt; NetCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_net() -&gt; NetCap {
+    return net_sandbox([&quot;127.0.0.1:5432&quot;, &quot;127.0.0.1:8080&quot;])
+}</pre></details></td><td><div>Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn net_narrow(cap_padre: borrow NetCap, subconjunto_endpoints: List[String]) -&gt; NetCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_net_narrow(net: NetCap) -&gt; NetCap {
+    return net_narrow(net, [&quot;127.0.0.1:5432&quot;])
+}</pre></details></td><td><div>Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn net_allows(cap: borrow NetCap, endpoint: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_net_allows(net: NetCap) -&gt; Bool {
+    return net_allows(net, &quot;127.0.0.1:5432&quot;)
+}</pre></details></td><td><div>Verifica sin abrir socket si `endpoint` (`host:puerto`) está autorizado por `cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn env_sandbox(variables_permitidas: List[String]) -&gt; EnvCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_env() -&gt; EnvCap {
+    return env_sandbox([&quot;NOKYMA_STAGE&quot;, &quot;API_SECRET&quot;])
+}</pre></details></td><td><div>Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn env_get_or(env_cap: borrow EnvCap, nombre_var: String, valor_defecto: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_env_get(env: EnvCap) -&gt; String {
+    return env_get_or(env, &quot;NOKYMA_STAGE&quot;, &quot;dev&quot;)
+}</pre></details></td><td><div>Lee `nombre_var` si está autorizada en `env_cap` (devolviendo `valor_defecto` si no está definida); falla si `nombre_var` no fue autorizada.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Configuración Multi-Stage CI/CD (`ConfigCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Fusión jerárquica determinista (`default.json` + `&lt;stage&gt;.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Fusión jerárquica determinista (`default.json` + `&lt;stage&gt;.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>config_load</code></td><td><code>fn config_load(borrow FsCap, borrow EnvCap, String) -&gt; ConfigCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_stage</code></td><td><code>fn config_stage(borrow ConfigCap) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_has</code></td><td><code>fn config_has(borrow ConfigCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_str</code></td><td><code>fn config_str(borrow ConfigCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_int</code></td><td><code>fn config_int(borrow ConfigCap, String) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_float</code></td><td><code>fn config_float(borrow ConfigCap, String) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>config_bool</code></td><td><code>fn config_bool(borrow ConfigCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn config_load(fs_config_dir: borrow FsCap, env_cap: borrow EnvCap, stage: String) -&gt; ConfigCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg(fs: FsCap, env: EnvCap) -&gt; ConfigCap {
+    return config_load(fs, env, &quot;prod&quot;)
+}</pre></details></td><td><div>Fusiona jerárquicamente `default.json` + `&lt;stage&gt;.json` + overrides `NOKYMA_CFG__*` de `env_cap`, abortando si hay conflictos de tipo entre stages.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_stage(cfg: borrow ConfigCap) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_stage(cfg: ConfigCap) -&gt; String {
+    return config_stage(cfg)
+}</pre></details></td><td><div>Devuelve el identificador del stage activo (`dev`, `staging`, `prod`, etc.) cargado en `cfg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_has(cfg: borrow ConfigCap, ruta_clave: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_has(cfg: ConfigCap) -&gt; Bool {
+    return config_has(cfg, &quot;postgres.endpoint&quot;)
+}</pre></details></td><td><div>Comprueba si existe la ruta jerárquica separada por puntos (ej. `&quot;postgres.endpoint&quot;`) en `cfg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_str(cfg: borrow ConfigCap, ruta_clave: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_str(cfg: ConfigCap) -&gt; String {
+    return config_str(cfg, &quot;postgres.endpoint&quot;)
+}</pre></details></td><td><div>Extrae un parámetro `String` por ruta punteada desde `cfg`; falla descriptivamente si falta o tiene otro tipo.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_int(cfg: borrow ConfigCap, ruta_clave: String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_int(cfg: ConfigCap) -&gt; Int {
+    return config_int(cfg, &quot;outbox.batch_size&quot;)
+}</pre></details></td><td><div>Extrae un parámetro entero `Int` por ruta punteada desde `cfg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_float(cfg: borrow ConfigCap, ruta_clave: String) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_float(cfg: ConfigCap) -&gt; Float {
+    return config_float(cfg, &quot;app.timeout_sec&quot;)
+}</pre></details></td><td><div>Extrae un parámetro numérico `Float` por ruta punteada desde `cfg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn config_bool(cfg: borrow ConfigCap, ruta_clave: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_cfg_bool(cfg: ConfigCap) -&gt; Bool {
+    return config_bool(cfg, &quot;outbox.auto_relay&quot;)
+}</pre></details></td><td><div>Extrae un flag booleano `Bool` por ruta punteada desde `cfg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>sha256</code></td><td><code>fn sha256(String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>hmac_sha256</code></td><td><code>fn hmac_sha256(String, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>constant_time_eq</code></td><td><code>fn constant_time_eq(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>seal_envelope</code></td><td><code>fn seal_envelope(String, String, Int, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>verify_envelope</code></td><td><code>fn verify_envelope(String, String, Int) -&gt; EnvelopeResult</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>fn sha256(mensaje: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_sha() -&gt; String {
+    return sha256(&quot;payload-canonico&quot;)
+}</pre></details></td><td><div>Calcula el resumen criptográfico SHA-256 (FIPS 180-4) en hexadecimal minúsculas.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn hmac_sha256(clave_secreta: String, mensaje: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_hmac() -&gt; String {
+    return hmac_sha256(&quot;clave-secreta-segura&quot;, &quot;orden:100&quot;)
+}</pre></details></td><td><div>Calcula el código de autenticación HMAC-SHA256 (RFC 2104) en hexadecimal.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn constant_time_eq(a: String, b: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_ct_eq(tok: String, esperado: String) -&gt; Bool {
+    return constant_time_eq(tok, esperado)
+}</pre></details></td><td><div>Compara dos cadenas en tiempo constante mitigando ataques de canal lateral por temporización sobre tokens o firmas.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn seal_envelope(secreto: String, emisor_id: String, secuencia: Int, payload: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_seal() -&gt; String {
+    return seal_envelope(&quot;secreto-malla-01&quot;, &quot;agente-a&quot;, 1, &quot;{\&quot;cmd\&quot;:\&quot;ping\&quot;}&quot;)
+}</pre></details></td><td><div>Empaqueta y firma con HMAC-SHA256 un sobre inter-agente con número de secuencia monótono anti-replay (`secreto.length &gt;= 8`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn verify_envelope(secreto: String, sobre_json: String, min_secuencia: Int) -&gt; EnvelopeResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_verify(sobre: String) -&gt; String {
+    return match verify_envelope(&quot;secreto-malla-01&quot;, sobre, 1) {
+        EnvelopeResult::Verified(emisor, _seq, carga) =&gt; emisor + &quot;:&quot; + carga,
+        EnvelopeResult::Rejected(err) =&gt; &quot;ERR:&quot; + err,
+    }
+}</pre></details></td><td><div>Verifica autenticidad HMAC y que `seq &gt;= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>PostgreSQL v3.0 &amp; Outbox Lineal (`PgCap` / `unique PgTx`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>pg_connect</code></td><td><code>fn pg_connect(borrow NetCap, String, String, String, String) -&gt; PgCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>pg_exec</code></td><td><code>fn pg_exec(borrow PgCap, String, List[String]) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>pg_query_json</code></td><td><code>fn pg_query_json(borrow PgCap, String, List[String]) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>pg_begin</code></td><td><code>fn pg_begin(borrow PgCap) -&gt; unique PgTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>pg_tx_exec</code></td><td><code>fn pg_tx_exec(unique PgTx, String, List[String]) -&gt; unique PgTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>pg_tx_query_json</code></td><td><code>fn pg_tx_query_json(borrow PgTx, String, List[String]) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>pg_commit</code></td><td><code>fn pg_commit(unique PgTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>pg_rollback</code></td><td><code>fn pg_rollback(unique PgTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
+        <tr class="filterable-row"><td><code>fn pg_connect(net_cap: borrow NetCap, endpoint: String, usuario: String, password: String, base_datos: String) -&gt; PgCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_conn(net: NetCap, pass: String) -&gt; PgCap {
+    return pg_connect(net, &quot;127.0.0.1:5432&quot;, &quot;nokyma&quot;, pass, &quot;petshop&quot;)
+}</pre></details></td><td><div>Autentica contra PostgreSQL v3.0 (Cleartext o SCRAM-SHA-256) tras verificar `net_cap` y devuelve `PgCap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_exec(pg_cap: borrow PgCap, sql_parametrizado: String, parametros: List[String]) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_exec(pg: PgCap) -&gt; Int {
+    return pg_exec(pg, &quot;UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)&quot;, [&quot;1&quot;])
+}</pre></details></td><td><div>Ejecuta DDL/DML con parámetros separados (`$1..$n` anti-inyección SQL) y devuelve el número de filas afectadas.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_query_json(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_query(pg: PgCap) -&gt; String {
+    return pg_query_json(pg, &quot;SELECT id, name FROM pets WHERE status = $1&quot;, [&quot;available&quot;])
+}</pre></details></td><td><div>Ejecuta un `SELECT` parametrizado decodificando tipos nativos de PostgreSQL en un array JSON canónico `&quot;[{...}]&quot;`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_begin(pg_cap: borrow PgCap) -&gt; unique PgTx</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_begin(pg: PgCap) -&gt; Bool {
+    let tx = pg_begin(pg)
+    return pg_commit(tx)
+}</pre></details></td><td><div>Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -&gt; unique PgTx</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_tx_exec(pg: PgCap) -&gt; Bool {
+    let tx = pg_begin(pg)
+    let tx = pg_tx_exec(tx, &quot;DELETE FROM pets WHERE id = $1&quot;, [&quot;pet-1&quot;])
+    return pg_commit(tx)
+}</pre></details></td><td><div>Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_tx_query_json(tx: borrow PgTx, sql_select: String, parametros: List[String]) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_tx_q(borrow tx: PgTx) -&gt; String {
+    return pg_tx_query_json(tx, &quot;SELECT id FROM pets WHERE id = $1&quot;, [&quot;pet-1&quot;])
+}</pre></details></td><td><div>Ejecuta un `SELECT` en préstamo (`borrow PgTx`) viendo los cambios propios no confirmados de la transacción activa.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_commit(tx: unique PgTx) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_commit(unique tx: PgTx) -&gt; Bool {
+    return pg_commit(tx)
+}</pre></details></td><td><div>Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn pg_rollback(tx: unique PgTx) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_pg_rb(unique tx: PgTx) -&gt; Bool {
+    return pg_rollback(tx)
+}</pre></details></td><td><div>Envía `ROLLBACK` explícito a PostgreSQL y consume `unique PgTx`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>mongo_connect</code></td><td><code>fn mongo_connect(borrow NetCap, String, String) -&gt; MongoCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>mongo_upsert_doc</code></td><td><code>fn mongo_upsert_doc(borrow MongoCap, String, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>mongo_find_one</code></td><td><code>fn mongo_find_one(borrow MongoCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>mongo_find_all</code></td><td><code>fn mongo_find_all(borrow MongoCap, String, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>mongo_delete_one</code></td><td><code>fn mongo_delete_one(borrow MongoCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn mongo_connect(net_cap: borrow NetCap, endpoint: String, base_datos: String) -&gt; MongoCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mongo_conn(net: NetCap) -&gt; MongoCap {
+    return mongo_connect(net, &quot;127.0.0.1:27017&quot;, &quot;petshop_cqrs&quot;)
+}</pre></details></td><td><div>Verifica `net_cap`, ejecuta `ping` sobre protocolo binario MongoDB `OP_MSG` (2013) y devuelve `MongoCap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn mongo_upsert_doc(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String, documento_json: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mongo_up(m: MongoCap, payload: String) -&gt; Bool {
+    return mongo_upsert_doc(m, &quot;pets_view&quot;, &quot;pet-1&quot;, payload)
+}</pre></details></td><td><div>Realiza un `upsert` idempotente (`_id = id_documento`) codificando `documento_json` a BSON binario (ideal para proyectar eventos Outbox).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn mongo_find_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mongo_one(m: MongoCap) -&gt; String {
+    return mongo_find_one(m, &quot;pets_view&quot;, &quot;pet-1&quot;)
+}</pre></details></td><td><div>Recupera por `_id` un documento de `coleccion` decodificado como JSON canónico (o `&quot;&quot;` si no existe).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn mongo_find_all(mongo_cap: borrow MongoCap, coleccion: String, filtro_json: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mongo_all(m: MongoCap) -&gt; String {
+    return mongo_find_all(m, &quot;pets_view&quot;, &quot;{}&quot;)
+}</pre></details></td><td><div>Consulta todos los documentos que cumplan `filtro_json` (`&quot;{}&quot;` para catálogo completo) devolviendo un array JSON canónico.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn mongo_delete_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mongo_del(m: MongoCap) -&gt; Bool {
+    return mongo_delete_one(m, &quot;pets_view&quot;, &quot;pet-1&quot;)
+}</pre></details></td><td><div>Elimina por `_id` un documento de la proyección CQRS en `coleccion`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>http_json</code></td><td><code>fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -&gt; Unit</code></td><td>Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)</td></tr>
-        <tr class="filterable-row"><td><code>http_listen</code></td><td><code>fn http_listen(borrow NetCap, String) -&gt; HttpListener</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_listener_addr</code></td><td><code>fn http_listener_addr(borrow HttpListener) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_accept_once</code></td><td><code>fn http_accept_once(borrow HttpListener) -&gt; HttpInbound</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_respond</code></td><td><code>fn http_respond(unique HttpReply, Int, String) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>http_get</code></td><td><code>fn http_get(borrow NetCap, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_post_json</code></td><td><code>fn http_post_json(borrow NetCap, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_put_json</code></td><td><code>fn http_put_json(borrow NetCap, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_delete</code></td><td><code>fn http_delete(borrow NetCap, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>http_request</code></td><td><code>fn http_request(borrow NetCap, String, String, String, String) -&gt; HttpResult</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -&gt; Unit</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>struct RespOk { ok: Bool }
+fn demo_http_json(unique reply: HttpReply) {
+    reply |&gt; http_json(200, RespOk { ok: true })
+}</pre></details></td><td><div>Consume el token lineal `unique HttpReply` enviando un `struct` o `List[Struct]` serializado a JSON canónico sin escapes manuales y registra su esquema en OpenAPI 3.1.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_listen(net_cap: borrow NetCap, direccion_bind: String) -&gt; HttpListener</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_listen(net: NetCap) -&gt; HttpListener {
+    return http_listen(net, &quot;127.0.0.1:0&quot;)
+}</pre></details></td><td><div>Abre un socket TCP servidor HTTP/1.1 en `direccion_bind` (ej. `&quot;127.0.0.1:0&quot;` o `&quot;0.0.0.0:8080&quot;`) previa validación de `net_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_listener_addr(listener: borrow HttpListener) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_addr(srv: HttpListener) -&gt; String {
+    return http_listener_addr(srv)
+}</pre></details></td><td><div>Devuelve el `host:puerto` real asignado por el sistema operativo a `listener`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_accept_once(listener: borrow HttpListener) -&gt; HttpInbound</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>struct Pong { ok: Bool }
+fn demo_accept(srv: HttpListener) {
+    match http_accept_once(srv) {
+        HttpInbound::HttpReq(_m, _r, _t, _b, reply) =&gt; {
+            reply |&gt; http_json(200, Pong { ok: true })
+        }
+    }
+}</pre></details></td><td><div>Acepta una petición HTTP/1.1 devolviendo `HttpInbound::HttpReq(metodo, ruta, token_nokyma, cuerpo, unique HttpReply)`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_respond(reply: unique HttpReply, status: Int, cuerpo_json_raw: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_respond(unique reply: HttpReply, doc: String) -&gt; Bool {
+    return http_respond(reply, 200, doc)
+}</pre></details></td><td><div>Consume `unique HttpReply` enviando un cuerpo JSON ya serializado (ej. proyecciones leídas directamente de MongoDB CQRS).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_get(net_cap: borrow NetCap, url: String) -&gt; HttpResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_get(net: NetCap) -&gt; HttpResult {
+    return http_get(net, &quot;http://127.0.0.1:8080/health&quot;)
+}</pre></details></td><td><div>Ejecuta una petición cliente `GET` hacia `url` verificando `net_cap` contra SSRF y devolviendo `HttpResult`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_post_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -&gt; HttpResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_post(net: NetCap, body: String, tok: String) -&gt; HttpResult {
+    return http_post_json(net, &quot;http://127.0.0.1:8080/pets&quot;, body, tok)
+}</pre></details></td><td><div>Ejecuta `POST` con `Content-Type: application/json` y cabecera `X-Nokyma-Token`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_put_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -&gt; HttpResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_put(net: NetCap, body: String, tok: String) -&gt; HttpResult {
+    return http_put_json(net, &quot;http://127.0.0.1:8080/pets/pet-1&quot;, body, tok)
+}</pre></details></td><td><div>Ejecuta `PUT` con payload JSON y cabecera de autenticación `X-Nokyma-Token`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_delete(net_cap: borrow NetCap, url: String, token_nokyma: String) -&gt; HttpResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_del(net: NetCap, tok: String) -&gt; HttpResult {
+    return http_delete(net, &quot;http://127.0.0.1:8080/pets/pet-1&quot;, tok)
+}</pre></details></td><td><div>Ejecuta `DELETE` sobre un recurso REST incluyendo `X-Nokyma-Token`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_request(net_cap: borrow NetCap, metodo: String, url: String, cuerpo_opcional: String, token_nokyma: String) -&gt; HttpResult</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_req(net: NetCap) -&gt; HttpResult {
+    return http_request(net, &quot;GET&quot;, &quot;http://127.0.0.1:8080/health&quot;, &quot;&quot;, &quot;&quot;)
+}</pre></details></td><td><div>Ejecuta cualquier verbo HTTP/1.1 (`PATCH`, `HEAD`, etc.) confinado por `net_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>JSON Canónico Determinista (RFC 8259)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>json_valid</code></td><td><code>fn json_valid(String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_canonicalize</code></td><td><code>fn json_canonicalize(String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_has_key</code></td><td><code>fn json_has_key(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_get_str</code></td><td><code>fn json_get_str(String, String) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_get_int</code></td><td><code>fn json_get_int(String, String) -&gt; Int</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_get_float</code></td><td><code>fn json_get_float(String, String) -&gt; Float</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_get_bool</code></td><td><code>fn json_get_bool(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_array_len</code></td><td><code>fn json_array_len(String) -&gt; Int</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>json_array_get</code></td><td><code>fn json_array_get(String, Int) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>fn json_valid(json_raw: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jvalid(s: String) -&gt; Bool {
+    return json_valid(s)
+}</pre></details></td><td><div>Devuelve `true` si `json_raw` cumple estrictamente la gramática RFC 8259 sin lanzar error en caso negativo.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_canonicalize(json_raw: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jcanon() -&gt; String {
+    return json_canonicalize(&quot;{\&quot;b\&quot;:1,\&quot;a\&quot;:2}&quot;)
+}</pre></details></td><td><div>Parsea y re-serializa `json_raw` sin espacios superfluos y con todas las claves ordenadas alfabéticamente (ideal antes de firmar con HMAC).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_has_key(json_objeto: String, clave: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jhas(doc: String) -&gt; Bool {
+    return json_has_key(doc, &quot;price&quot;)
+}</pre></details></td><td><div>Devuelve `true` si el objeto JSON raíz contiene la propiedad `clave`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_get_str(json_objeto: String, clave: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jstr(doc: String) -&gt; String {
+    return json_get_str(doc, &quot;name&quot;)
+}</pre></details></td><td><div>Extrae con validación de tipo el campo `String` asociado a `clave`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_get_int(json_objeto: String, clave: String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jint(doc: String) -&gt; Int {
+    return json_get_int(doc, &quot;id&quot;)
+}</pre></details></td><td><div>Extrae como `Int` el campo numérico asociado a `clave`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_get_float(json_objeto: String, clave: String) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jfloat(doc: String) -&gt; Float {
+    return json_get_float(doc, &quot;price&quot;)
+}</pre></details></td><td><div>Extrae como `Float` el campo numérico asociado a `clave`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_get_bool(json_objeto: String, clave: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jbool(doc: String) -&gt; Bool {
+    return json_get_bool(doc, &quot;published&quot;)
+}</pre></details></td><td><div>Extrae el valor booleano `Bool` asociado a `clave`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_array_len(json_array: String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jarrlen(filas: String) -&gt; Int {
+    return json_array_len(filas)
+}</pre></details></td><td><div>Devuelve el número de elementos de un array JSON (`&quot;[...]&quot;`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_array_get(json_array: String, indice: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_jarrget(filas: String) -&gt; String {
+    return json_array_get(filas, 0)
+}</pre></details></td><td><div>Devuelve como JSON canónico el elemento en la posición `indice` (`0 &lt;= indice &lt; len`) de un array JSON.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Sistema de Ficheros Atómico Confinado (`FsCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>fs_write_text</code></td><td><code>fn fs_write_text(borrow FsCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_append_text</code></td><td><code>fn fs_append_text(borrow FsCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_read_text</code></td><td><code>fn fs_read_text(borrow FsCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_exists</code></td><td><code>fn fs_exists(borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_delete</code></td><td><code>fn fs_delete(borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>fs_list_dir</code></td><td><code>fn fs_list_dir(borrow FsCap, String) -&gt; List[String]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn fs_write_text(fs_cap: borrow FsCap, ruta_relativa: String, contenido: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fswrite(fs: FsCap) -&gt; Bool {
+    return fs_write_text(fs, &quot;notas.txt&quot;, &quot;hola&quot;)
+}</pre></details></td><td><div>Escribe `contenido` de forma atómica (`.tmp` + `rename`) dentro del sandbox `fs_cap`; rechaza capacidades de solo lectura.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_append_text(fs_cap: borrow FsCap, ruta_relativa: String, fragmento: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fsappend(fs: FsCap) -&gt; Bool {
+    return fs_append_text(fs, &quot;audit.log&quot;, &quot;evento\n&quot;)
+}</pre></details></td><td><div>Añade `fragmento` al final de un fichero confinado dentro de `fs_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_read_text(fs_cap: borrow FsCap, ruta_relativa: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fsread(fs: FsCap) -&gt; String {
+    return fs_read_text(fs, &quot;notas.txt&quot;)
+}</pre></details></td><td><div>Lee el contenido UTF-8 de `ruta_relativa` dentro de `fs_cap` respetando cuotas de memoria `VmLimits`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_exists(fs_cap: borrow FsCap, ruta_relativa: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fsexists(fs: FsCap) -&gt; Bool {
+    return fs_exists(fs, &quot;notas.txt&quot;)
+}</pre></details></td><td><div>Devuelve `true` si el archivo o carpeta `ruta_relativa` existe dentro del sandbox `fs_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_delete(fs_cap: borrow FsCap, ruta_relativa: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fsdel(fs: FsCap) -&gt; Bool {
+    return fs_delete(fs, &quot;temporal.txt&quot;)
+}</pre></details></td><td><div>Elimina un fichero dentro de `fs_cap` (bloqueado si `fs_cap` es `readonly`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn fs_list_dir(fs_cap: borrow FsCap, subruta_relativa: String) -&gt; List[String]</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_fslist(fs: FsCap) -&gt; List[String] {
+    return fs_list_dir(fs, &quot;.&quot;)
+}</pre></details></td><td><div>Lista en orden lexicográfico determinista los nombres de entrada dentro de `subruta_relativa` (`&quot;.&quot;` para la raíz del sandbox).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>kv_open</code></td><td><code>fn kv_open() -&gt; KvStore</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>kv_get</code></td><td><code>fn kv_get(borrow KvStore, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_has</code></td><td><code>fn kv_has(borrow KvStore, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_len</code></td><td><code>fn kv_len(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_commit_count</code></td><td><code>fn kv_commit_count(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_rollback_count</code></td><td><code>fn kv_rollback_count(borrow KvStore) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_begin</code></td><td><code>fn kv_begin(borrow KvStore) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>kv_tx_put</code></td><td><code>fn kv_tx_put(unique KvTx, String, String) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>kv_tx_delete</code></td><td><code>fn kv_tx_delete(unique KvTx, String) -&gt; unique KvTx</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>kv_commit</code></td><td><code>fn kv_commit(unique KvTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>kv_rollback</code></td><td><code>fn kv_rollback(unique KvTx) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>kv_save_snapshot</code></td><td><code>fn kv_save_snapshot(borrow KvStore, borrow FsCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>kv_load_snapshot</code></td><td><code>fn kv_load_snapshot(borrow FsCap, String) -&gt; KvStore</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn kv_open() -&gt; KvStore</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvopen() -&gt; KvStore {
+    return kv_open()
+}</pre></details></td><td><div>Abre un almacén clave-valor transaccional aislado en memoria (`KvStore`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_get(store: borrow KvStore, clave: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvget(s: KvStore) -&gt; String {
+    return kv_get(s, &quot;usuario:1&quot;)
+}</pre></details></td><td><div>Lee el valor confirmado de `clave` (o `&quot;&quot;` si no existe); no expone escrituras de transacciones aún sin `commit`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_has(store: borrow KvStore, clave: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvhas(s: KvStore) -&gt; Bool {
+    return kv_has(s, &quot;usuario:1&quot;)
+}</pre></details></td><td><div>Indica si `clave` existe en el estado confirmado de `store`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_len(store: borrow KvStore) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvlen(s: KvStore) -&gt; Int {
+    return kv_len(s)
+}</pre></details></td><td><div>Devuelve el total de claves confirmadas en `store`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_commit_count(store: borrow KvStore) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvcommits(s: KvStore) -&gt; Int {
+    return kv_commit_count(s)
+}</pre></details></td><td><div>Contador de auditoría de transacciones confirmadas exitosamente sobre `store`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_rollback_count(store: borrow KvStore) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvrollbacks(s: KvStore) -&gt; Int {
+    return kv_rollback_count(s)
+}</pre></details></td><td><div>Contador de auditoría de transacciones revertidas (explícitas o por `PERCEUS_DROP` automático en retornos tempranos).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_begin(store: borrow KvStore) -&gt; unique KvTx</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvbegin(s: KvStore) -&gt; Bool {
+    let tx = kv_begin(s)
+    return kv_commit(tx)
+}</pre></details></td><td><div>Inicia una transacción lineal `unique KvTx`; si sale de ámbito sin `kv_commit`, Perceus la revierte automáticamente.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_tx_put(tx: unique KvTx, clave: String, valor: String) -&gt; unique KvTx</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvput(s: KvStore) -&gt; Bool {
+    let tx = kv_begin(s)
+    let tx = kv_tx_put(tx, &quot;k&quot;, &quot;v&quot;)
+    return kv_commit(tx)
+}</pre></details></td><td><div>Registra una escritura aislada en `unique KvTx` y devuelve la transacción lineal actualizada.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_tx_delete(tx: unique KvTx, clave: String) -&gt; unique KvTx</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvdel(s: KvStore) -&gt; Bool {
+    let tx = kv_begin(s)
+    let tx = kv_tx_delete(tx, &quot;k&quot;)
+    return kv_commit(tx)
+}</pre></details></td><td><div>Registra el borrado de `clave` dentro de `unique KvTx`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_commit(tx: unique KvTx) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvcommit(unique tx: KvTx) -&gt; Bool {
+    return kv_commit(tx)
+}</pre></details></td><td><div>Consume definitivamente `unique KvTx` aplicando de forma atómica todos sus cambios en `KvStore`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_rollback(tx: unique KvTx) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvrb(unique tx: KvTx) -&gt; Bool {
+    return kv_rollback(tx)
+}</pre></details></td><td><div>Consume `unique KvTx` descartando explícitamente todos sus cambios en borrador.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_save_snapshot(store: borrow KvStore, fs_cap: borrow FsCap, ruta_relativa: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvsave(s: KvStore, fs: FsCap) -&gt; Bool {
+    return kv_save_snapshot(s, fs, &quot;estado.json&quot;)
+}</pre></details></td><td><div>Persiste de forma atómica el estado confirmado de `store` como JSON canónico dentro de `fs_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn kv_load_snapshot(fs_cap: borrow FsCap, ruta_relativa: String) -&gt; KvStore</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_kvload(fs: FsCap) -&gt; KvStore {
+    return kv_load_snapshot(fs, &quot;estado.json&quot;)
+}</pre></details></td><td><div>Restaura un `KvStore` desde una instantánea JSON almacenada en `fs_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>queue_open</code></td><td><code>fn queue_open(Int) -&gt; QueueCap</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>queue_push</code></td><td><code>fn queue_push(borrow QueueCap, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_lease</code></td><td><code>fn queue_lease(borrow QueueCap) -&gt; QueueLease</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_msg_body</code></td><td><code>fn queue_msg_body(borrow QueueMsg) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_msg_attempts</code></td><td><code>fn queue_msg_attempts(borrow QueueMsg) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_ack</code></td><td><code>fn queue_ack(unique QueueMsg) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>queue_nack</code></td><td><code>fn queue_nack(unique QueueMsg) -&gt; Bool</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>queue_len</code></td><td><code>fn queue_len(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_dlq_len</code></td><td><code>fn queue_dlq_len(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_acked_count</code></td><td><code>fn queue_acked_count(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>queue_requeued_count</code></td><td><code>fn queue_requeued_count(borrow QueueCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn queue_open(max_intentos: Int) -&gt; QueueCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qopen() -&gt; QueueCap {
+    return queue_open(3)
+}</pre></details></td><td><div>Abre una cola concurrente `QueueCap` que deriva mensajes a la Dead-Letter Queue tras superar `max_intentos`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_push(cola: borrow QueueCap, payload: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qpush(q: QueueCap) -&gt; Bool {
+    return queue_push(q, &quot;tarea-01&quot;)
+}</pre></details></td><td><div>Encola un mensaje al final de `cola`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_lease(cola: borrow QueueCap) -&gt; QueueLease</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qlease(q: QueueCap) -&gt; Bool {
+    return match queue_lease(q) {
+        QueueLease::QueueEmpty =&gt; false,
+        QueueLease::QueueItem(msg) =&gt; queue_ack(msg),
+    }
+}</pre></details></td><td><div>Extrae un mensaje bajo contrato lineal `QueueLease::QueueItem(unique QueueMsg)`; si se libera sin `queue_ack`, se reencola automáticamente.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_msg_body(mensaje: borrow QueueMsg) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qbody(borrow m: QueueMsg) -&gt; String {
+    return queue_msg_body(m)
+}</pre></details></td><td><div>Inspecciona el contenido de texto de `QueueMsg` sin consumir el lease lineal.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_msg_attempts(mensaje: borrow QueueMsg) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qatt(borrow m: QueueMsg) -&gt; Int {
+    return queue_msg_attempts(m)
+}</pre></details></td><td><div>Devuelve el número de entregas acumuladas por `mensaje`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_ack(mensaje: unique QueueMsg) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qack(unique m: QueueMsg) -&gt; Bool {
+    return queue_ack(m)
+}</pre></details></td><td><div>Confirma el procesamiento exitoso consumiendo `unique QueueMsg`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_nack(mensaje: unique QueueMsg) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qnack(unique m: QueueMsg) -&gt; Bool {
+    return queue_nack(m)
+}</pre></details></td><td><div>Rechaza explícitamente `unique QueueMsg` devolviéndolo a la cola o enviándolo a la DLQ si agotó reintentos.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_len(cola: borrow QueueCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qlen(q: QueueCap) -&gt; Int {
+    return queue_len(q)
+}</pre></details></td><td><div>Número de mensajes listos para procesar en `cola`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_dlq_len(cola: borrow QueueCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qdlq(q: QueueCap) -&gt; Int {
+    return queue_dlq_len(q)
+}</pre></details></td><td><div>Número de mensajes aislados en la Dead-Letter Queue tras agotar `max_intentos`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_acked_count(cola: borrow QueueCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qacked(q: QueueCap) -&gt; Int {
+    return queue_acked_count(q)
+}</pre></details></td><td><div>Total histórico de mensajes confirmados con `queue_ack`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn queue_requeued_count(cola: borrow QueueCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_qreq(q: QueueCap) -&gt; Int {
+    return queue_requeued_count(q)
+}</pre></details></td><td><div>Total histórico de reencolados (por `queue_nack` o por caída/retorno temprano vía `PERCEUS_DROP`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>sftp_connect</code></td><td><code>fn sftp_connect(borrow NetCap, String, borrow FsCap) -&gt; SftpCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>sftp_put</code></td><td><code>fn sftp_put(borrow SftpCap, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>sftp_get</code></td><td><code>fn sftp_get(borrow SftpCap, String) -&gt; String</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>sftp_list</code></td><td><code>fn sftp_list(borrow SftpCap, String) -&gt; List[String]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>email_sandbox</code></td><td><code>fn email_sandbox(borrow NetCap, String, List[String], borrow FsCap) -&gt; EmailCap</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>email_send</code></td><td><code>fn email_send(borrow EmailCap, String, String, String) -&gt; Bool</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>email_sent_count</code></td><td><code>fn email_sent_count(borrow EmailCap) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn sftp_connect(net_cap: borrow NetCap, endpoint_sftp: String, fs_backing: borrow FsCap) -&gt; SftpCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_sftp(net: NetCap, fs: FsCap) -&gt; SftpCap {
+    return sftp_connect(net, &quot;sftp.empresa.local:22&quot;, fs)
+}</pre></details></td><td><div>Establece una capacidad `SftpCap` autorizada por `net_cap` con verificación automática de integridad SHA-256.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn sftp_put(sftp_cap: borrow SftpCap, ruta_remota: String, contenido: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_sftp_put(s: SftpCap) -&gt; Bool {
+    return sftp_put(s, &quot;lote/facturas.json&quot;, &quot;[]&quot;)
+}</pre></details></td><td><div>Transfiere atómicamente `ruta_remota` junto a su huella criptográfica lateral `.sha256`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn sftp_get(sftp_cap: borrow SftpCap, ruta_remota: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_sftp_get(s: SftpCap) -&gt; String {
+    return sftp_get(s, &quot;lote/facturas.json&quot;)
+}</pre></details></td><td><div>Descarga `ruta_remota` verificando que su resumen SHA-256 coincida con el sidecar; falla si hubo corrupción o adulteración.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn sftp_list(sftp_cap: borrow SftpCap, directorio_remoto: String) -&gt; List[String]</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_sftp_ls(s: SftpCap) -&gt; List[String] {
+    return sftp_list(s, &quot;lote&quot;)
+}</pre></details></td><td><div>Lista archivos remotos ocultando metadatos `.sha256` internos.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn email_sandbox(net_cap: borrow NetCap, endpoint_smtp: String, dominios_permitidos: List[String], fs_outbox: borrow FsCap) -&gt; EmailCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_email_cap(net: NetCap, fs: FsCap) -&gt; EmailCap {
+    return email_sandbox(net, &quot;smtp.empresa.local:587&quot;, [&quot;empresa.local&quot;], fs)
+}</pre></details></td><td><div>Crea una pasarela `EmailCap` que bloquea el envío a cualquier dominio fuera de `dominios_permitidos` (anti-exfiltración por agentes).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn email_send(email_cap: borrow EmailCap, destinatario: String, asunto: String, cuerpo: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_email_send(em: EmailCap) -&gt; Bool {
+    return email_send(em, &quot;alertas@empresa.local&quot;, &quot;Estado OK&quot;, &quot;Sin incidencias&quot;)
+}</pre></details></td><td><div>Envía un correo validando dominio autorizado y ausencia de inyección de cabeceras CRLF.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn email_sent_count(email_cap: borrow EmailCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_email_cnt(em: EmailCap) -&gt; Int {
+    return email_sent_count(em)
+}</pre></details></td><td><div>Devuelve el número total de correos despachados a través de `email_cap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>matrix_zeros</code></td><td><code>fn matrix_zeros(Int, Int) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_fill</code></td><td><code>fn matrix_fill(Int, Int, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_identity</code></td><td><code>fn matrix_identity(Int) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_from_list</code></td><td><code>fn matrix_from_list(Int, Int, List[Float]) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_to_list</code></td><td><code>fn matrix_to_list(borrow Matrix) -&gt; List[Float]</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_rows</code></td><td><code>fn matrix_rows(borrow Matrix) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_cols</code></td><td><code>fn matrix_cols(borrow Matrix) -&gt; Int</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_get</code></td><td><code>fn matrix_get(borrow Matrix, Int, Int) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_set</code></td><td><code>fn matrix_set(unique Matrix, Int, Int, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_scale</code></td><td><code>fn matrix_scale(unique Matrix, Float) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_relu</code></td><td><code>fn matrix_relu(unique Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_add</code></td><td><code>fn matrix_add(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_sub</code></td><td><code>fn matrix_sub(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_hadamard</code></td><td><code>fn matrix_hadamard(unique Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_matmul</code></td><td><code>fn matrix_matmul(borrow Matrix, borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_transpose</code></td><td><code>fn matrix_transpose(borrow Matrix) -&gt; unique Matrix</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_sum</code></td><td><code>fn matrix_sum(borrow Matrix) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>matrix_dot</code></td><td><code>fn matrix_dot(borrow Matrix, borrow Matrix) -&gt; Float</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_zeros(filas: Int, columnas: Int) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mzeros() -&gt; unique Matrix {
+    return matrix_zeros(3, 3)
+}</pre></details></td><td><div>Reserva una matriz 2D contigua `f64` inicializada a `0.0` con propiedad exclusiva `unique Matrix`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_fill(filas: Int, columnas: Int, valor: Float) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mfill() -&gt; unique Matrix {
+    return matrix_fill(2, 4, 1.5)
+}</pre></details></td><td><div>Crea una `unique Matrix` de dimensiones `filas x columnas` rellena con `valor`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_identity(dimension_n: Int) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mid() -&gt; unique Matrix {
+    return matrix_identity(4)
+}</pre></details></td><td><div>Construye la matriz identidad cuadrada `n x n` (`1.0` en la diagonal principal).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_from_list(filas: Int, columnas: Int, valores_row_major: List[Float]) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mfrom() -&gt; unique Matrix {
+    return matrix_from_list(2, 2, [1.0, 2.0, 3.0, 4.0])
+}</pre></details></td><td><div>Construye una `unique Matrix` validando que `valores_row_major.length == filas * columnas`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_to_list(matriz: borrow Matrix) -&gt; List[Float]</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mtolist(borrow m: Matrix) -&gt; List[Float] {
+    return matrix_to_list(m)
+}</pre></details></td><td><div>Exporta en orden *row-major* los elementos de `matriz` como `List[Float]` sin consumir la matriz.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_rows(matriz: borrow Matrix) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mrows(borrow m: Matrix) -&gt; Int {
+    return matrix_rows(m)
+}</pre></details></td><td><div>Devuelve el número de filas de `matriz`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_cols(matriz: borrow Matrix) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mcols(borrow m: Matrix) -&gt; Int {
+    return matrix_cols(m)
+}</pre></details></td><td><div>Devuelve el número de columnas de `matriz`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_get(matriz: borrow Matrix, fila: Int, columna: Int) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mget(borrow m: Matrix) -&gt; Float {
+    return matrix_get(m, 0, 0)
+}</pre></details></td><td><div>Lee el elemento `(fila, columna)` verificando límites de índice.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_set(matriz: unique Matrix, fila: Int, columna: Int, valor: Float) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mset(unique m: Matrix) -&gt; unique Matrix {
+    return matrix_set(m, 0, 0, 9.0)
+}</pre></details></td><td><div>Actualiza `(fila, columna)` reutilizando el buffer *in-place* sin realojar memoria cuando Perceus garantiza unicidad.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_scale(matriz: unique Matrix, escalar: Float) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mscale(unique m: Matrix) -&gt; unique Matrix {
+    return matrix_scale(m, 0.5)
+}</pre></details></td><td><div>Multiplica cada elemento por `escalar` mutando el buffer contiguo *in-place* (cero copias).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_relu(matriz: unique Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mrelu(unique m: Matrix) -&gt; unique Matrix {
+    return matrix_relu(m)
+}</pre></details></td><td><div>Aplica la función de activación `max(0.0, x)` *in-place* sobre toda la matriz.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_add(acumulador: unique Matrix, sumando: borrow Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_madd(unique a: Matrix, borrow b: Matrix) -&gt; unique Matrix {
+    return matrix_add(a, b)
+}</pre></details></td><td><div>Suma elemento a elemento `acumulador + sumando` reutilizando el buffer de `acumulador`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_sub(minuendo: unique Matrix, sustraendo: borrow Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_msub(unique a: Matrix, borrow b: Matrix) -&gt; unique Matrix {
+    return matrix_sub(a, b)
+}</pre></details></td><td><div>Resta elemento a elemento `minuendo - sustraendo` *in-place* sobre `minuendo`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_hadamard(matriz_a: unique Matrix, matriz_b: borrow Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mhad(unique a: Matrix, borrow b: Matrix) -&gt; unique Matrix {
+    return matrix_hadamard(a, b)
+}</pre></details></td><td><div>Calcula el producto elemento a elemento (Hadamard) reutilizando el buffer de `matriz_a`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_matmul(izquierda: borrow Matrix, derecha: borrow Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_matmul(borrow a: Matrix, borrow b: Matrix) -&gt; unique Matrix {
+    return matrix_matmul(a, b)
+}</pre></details></td><td><div>Multiplicación matricial densa con recorrido `i-k-j` amigable con la caché L1/L2 (`izquierda.cols == derecha.rows`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_transpose(matriz: borrow Matrix) -&gt; unique Matrix</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mtrans(borrow m: Matrix) -&gt; unique Matrix {
+    return matrix_transpose(m)
+}</pre></details></td><td><div>Devuelve una nueva `unique Matrix` transpuesta (`cols x rows`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_sum(matriz: borrow Matrix) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_msum(borrow m: Matrix) -&gt; Float {
+    return matrix_sum(m)
+}</pre></details></td><td><div>Suma todos los elementos `f64` de `matriz`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn matrix_dot(matriz_a: borrow Matrix, matriz_b: borrow Matrix) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -&gt; Float {
+    return matrix_dot(a, b)
+}</pre></details></td><td><div>Producto interno de Frobenius entre dos matrices de idéntica dimensión.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
       </tbody>
     </table>
   </div>
   <div class="card filterable">
     <h3>Primitivas Base, Strings y Concurrencia</h3>
-    <div style="color:var(--muted);font-size:0.88rem;">Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.</div>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.</div>
     <table>
-      <thead><tr><th>Primitiva</th><th>Firma Estática</th><th>Memoria / Propiedad</th></tr></thead>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
       <tbody>
-        <tr class="filterable-row"><td><code>recv</code></td><td><code>fn recv(ch: Channel[T]) -&gt; T</code></td><td>Recepción bloqueante tipada</td></tr>
-        <tr class="filterable-row"><td><code>send</code></td><td><code>fn send(ch: Channel[T], unique msg: T) -&gt; Unit</code></td><td>Transfiere propiedad al canal</td></tr>
-        <tr class="filterable-row"><td><code>channel</code></td><td><code>fn channel[T]() -&gt; Channel[T]</code></td><td>Canal Share-Nothing entre tasks</td></tr>
-        <tr class="filterable-row"><td><code>to_float</code></td><td><code>fn to_float(val: Int | Float | String) -&gt; Float</code></td><td>Conversión explícita</td></tr>
-        <tr class="filterable-row"><td><code>to_int</code></td><td><code>fn to_int(val: Int | Float | Bool | String) -&gt; Int</code></td><td>Conversión explícita</td></tr>
-        <tr class="filterable-row"><td><code>json_stringify</code></td><td><code>fn json_stringify(val: T) -&gt; String</code></td><td>JSON canónico determinista</td></tr>
-        <tr class="filterable-row"><td><code>to_string</code></td><td><code>fn to_string(val: T) -&gt; String</code></td><td>Polimórfica</td></tr>
-        <tr class="filterable-row"><td><code>print</code></td><td><code>fn print(val: T) -&gt; Unit</code></td><td>Polimórfica</td></tr>
-        <tr class="filterable-row"><td><code>normalize</code></td><td><code>fn normalize(unique Tensor) -&gt; unique Tensor</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>compute</code></td><td><code>fn compute(unique Tensor, Int) -&gt; unique Tensor</code></td><td>Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</td></tr>
-        <tr class="filterable-row"><td><code>calculate_metrics</code></td><td><code>fn calculate_metrics(borrow Tensor) -&gt; Unit</code></td><td>Préstamo (`borrow` — sin transferencia de propiedad)</td></tr>
-        <tr class="filterable-row"><td><code>str_starts_with</code></td><td><code>fn str_starts_with(String, String) -&gt; Bool</code></td><td>Valor puro / inmutable</td></tr>
-        <tr class="filterable-row"><td><code>str_slice</code></td><td><code>fn str_slice(String, Int, Int) -&gt; String</code></td><td>Valor puro / inmutable</td></tr>
+        <tr class="filterable-row"><td><code>fn print(valor: T) -&gt; Unit</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_print() {
+    print(&quot;Hola Nokyma&quot;)
+}</pre></details></td><td><div>Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Polimórfica</div></td></tr>
+        <tr class="filterable-row"><td><code>fn to_string(valor: T) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_to_string(n: Int) -&gt; String {
+    return &quot;total=&quot; + to_string(n)
+}</pre></details></td><td><div>Convierte explícitamente cualquier valor primitivo, colección o estructura a su representación `String`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Polimórfica</div></td></tr>
+        <tr class="filterable-row"><td><code>fn json_stringify(valor: T) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>struct Evento { id: String, ok: Bool }
+fn demo_stringify(e: Evento) -&gt; String {
+    return json_stringify(e)
+}</pre></details></td><td><div>Serializa cualquier valor, `struct` o lista a JSON RFC 8259 canónico con claves ordenadas lexicográficamente.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">JSON canónico determinista</div></td></tr>
+        <tr class="filterable-row"><td><code>fn to_int(valor: Int | Float | Bool | String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_to_int() -&gt; Int {
+    return to_int(&quot;42&quot;)
+}</pre></details></td><td><div>Convierte un `Int`, `Float` (truncado), `Bool` (1/0) o `String` numérico a `Int`; falla en runtime si el texto no es entero válido.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Conversión explícita</div></td></tr>
+        <tr class="filterable-row"><td><code>fn to_float(valor: Int | Float | String) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_to_float() -&gt; Float {
+    return to_float(&quot;19.95&quot;)
+}</pre></details></td><td><div>Convierte un `Int`, `Float` o `String` decimal a `Float` IEEE-754 de 64 bits.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Conversión explícita</div></td></tr>
+        <tr class="filterable-row"><td><code>fn channel[T]() -&gt; Channel[T]</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_channel() -&gt; Int {
+    let ch: Channel[Int] = channel()
+    send(ch, 7)
+    return recv(ch)
+}</pre></details></td><td><div>Crea un canal tipado `Channel[T]` seguro entre hilos para concurrencia Share-Nothing sin `Mutex` expuestos.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Canal Share-Nothing entre tasks</div></td></tr>
+        <tr class="filterable-row"><td><code>fn send(canal: Channel[T], mensaje: unique T) -&gt; Unit</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_send(ch: Channel[String]) {
+    send(ch, &quot;listo&quot;)
+}</pre></details></td><td><div>Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Transfiere propiedad al canal</div></td></tr>
+        <tr class="filterable-row"><td><code>fn recv(canal: Channel[T]) -&gt; T</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_recv(ch: Channel[Int]) -&gt; Int {
+    return recv(ch)
+}</pre></details></td><td><div>Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Recepción bloqueante tipada</div></td></tr>
+        <tr class="filterable-row"><td><code>fn normalize(tensor: unique Tensor) -&gt; unique Tensor</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_norm(unique t: Tensor) -&gt; unique Tensor {
+    return normalize(t)
+}</pre></details></td><td><div>Normaliza un `unique Tensor` unidimensional consumiendo y devolviendo su propiedad exclusiva.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn compute(tensor: unique Tensor, factor: Int) -&gt; unique Tensor</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_compute(unique t: Tensor) -&gt; unique Tensor {
+    return compute(t, 3)
+}</pre></details></td><td><div>Aplica transformación escalar por `factor` sobre un `unique Tensor` reutilizando su memoria lineal.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn calculate_metrics(tensor: borrow Tensor) -&gt; Unit</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_metrics(borrow t: Tensor) {
+    calculate_metrics(t)
+}</pre></details></td><td><div>Inspecciona métricas de un `Tensor` en modo lectura (`borrow`) sin consumir su propiedad.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn str_starts_with(texto: String, prefijo: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_starts(ruta: String) -&gt; Bool {
+    return str_starts_with(ruta, &quot;/pets/&quot;)
+}</pre></details></td><td><div>Devuelve `true` si `texto` comienza exactamente por `prefijo` (ideal para enrutadores HTTP verticales).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn str_slice(texto: String, inicio_char: Int, fin_char: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_slice() -&gt; String {
+    return str_slice(&quot;/pets/pet-01&quot;, 6, 12)
+}</pre></details></td><td><div>Extrae de forma segura sobre caracteres UTF-8 la subcadena `[inicio_char..fin_char)` acotando índices fuera de rango.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
       </tbody>
     </table>
   </div>
