@@ -87,12 +87,13 @@ fn main() -> String {
         resumen = r_health + " | " + r_unauth + " | " + r_bad + " | " + r_create + " | " + r_before_flush + " | " + r_flush_1 + " | " + r_read_1 + " | " + r_update + " | " + r_list + " | " + r_delete + " | " + r_after_del + " | " + r_stop
     }
 
-    // Verificación directa en PostgreSQL: `pet-ghost` jamás quedó persistido gracias al ROLLBACK automático de `PgTx`,
+    // Verificación directa en PostgreSQL con `pg_query_doc` (cero serialización/re-parseo):
+    // `pet-ghost` jamás quedó persistido gracias al ROLLBACK automático de `PgTx`,
     // y todos los eventos de `outbox_events` quedaron marcados como `published = true`.
-    let ghost_rows = pg_query_json(pg, "SELECT id FROM pets WHERE id = $1", ["pet-ghost"])
-    let pending_outbox = pg_query_json(pg, "SELECT id FROM outbox_events WHERE published = FALSE", [])
+    let ghost_rows = pg_query_doc(pg, "SELECT id FROM pets WHERE id = $1", ["pet-ghost"])
+    let pending_outbox = pg_query_doc(pg, "SELECT id FROM outbox_events WHERE published = FALSE", [])
 
-    let salida_final = "GHOST_PG_LEN=" + to_string(json_array_len(ghost_rows)) + ";PENDING_OUTBOX=" + to_string(json_array_len(pending_outbox)) + ";TRACE=" + resumen
+    let salida_final = "GHOST_PG_LEN=" + to_string(jdoc_len(ghost_rows)) + ";PENDING_OUTBOX=" + to_string(jdoc_len(pending_outbox)) + ";TRACE=" + resumen
     print(salida_final)
     return salida_final
 }

@@ -1,79 +1,81 @@
-(* Nokyma v1.0 Formal Grammar (LL(1) Recursive Descent — 1:1 with src/frontend/parser/) *)
+(* Nokyma Formal Grammar (LL(1) Recursive Descent — 1:1 with src/frontend/parser/) *)
 (* Note: NO semicolons exist in Nokyma. Statements are delimited by structure/newlines. *)
 
-Program        ::= Decl*
-Decl           ::= ImportDecl | InterfaceDecl | ImplDecl | FnDecl | TaskDecl | StructDecl | TypeDecl
+Program         ::= Decl*
+Decl            ::= DocComment* (ImportDecl | InterfaceDecl | ImplDecl | FnDecl | TaskDecl | StructDecl | TypeDecl)
+DocComment      ::= "///" [^\n]*
 
-ImportDecl     ::= "import" StringLiteral
-InterfaceDecl  ::= "interface" Ident "{" InterfaceMethod* "}"
+ImportDecl      ::= "import" StringLiteral
+InterfaceDecl   ::= "interface" Ident "{" (DocComment* InterfaceMethod)* "}"
 InterfaceMethod ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause*
-ImplDecl       ::= "impl" (Ident "for")? Ident "{" FnDecl* "}"
-TaskDecl       ::= "task" Ident "(" ParamList ")" Block
-FnDecl         ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
-StructDecl     ::= "struct" Ident "{" (FieldDecl ("," FieldDecl)* ","?)? "}"
-FieldDecl      ::= Ident ":" TypeExpr
-TypeDecl       ::= "type" Ident "=" (SumType | TypeExpr ("where" Expr)?)
-SumType        ::= Variant ("|" Variant)+
-Variant        ::= Ident ("(" TypeExpr ("," TypeExpr)* ")")?
+ImplDecl        ::= "impl" (Ident "for")? Ident "{" (DocComment* FnDecl)* "}"
+TaskDecl        ::= "task" Ident "(" ParamList ")" Block
+FnDecl          ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
+StructDecl      ::= "struct" Ident "{" (FieldDecl ("," FieldDecl)* ","?)? "}"
+FieldDecl       ::= Ident ":" TypeExpr
+TypeDecl        ::= "type" Ident "=" (SumType | TypeExpr ("where" Expr)?)
+SumType         ::= Variant ("|" Variant)+
+Variant         ::= Ident ("(" TypeExpr ("," TypeExpr)* ")")?
 
-ParamList      ::= (Param ("," Param)*)?
-Param          ::= Qualifier? Ident ":" TypeExpr
-Qualifier      ::= "unique" | "borrow"
-ContractClause ::= "requires" Expr | "ensures" Expr
+ParamList       ::= (Param ("," Param)*)?
+Param           ::= Qualifier? Ident ":" TypeExpr
+Qualifier       ::= "unique" | "borrow"
+ContractClause  ::= "requires" Expr | "ensures" Expr
 
-TypeExpr       ::= "Channel" "[" TypeExpr "]"
-                 | Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?
+TypeExpr        ::= "Channel" "[" TypeExpr "]"
+                  | Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?
 
-Block          ::= "{" Stmt* "}"
-Stmt           ::= "let" "mut"? Ident (":" TypeExpr)? "=" Expr
-                 | Ident "=" Expr
-                 | "while" Expr Block
-                 | "break"
-                 | "continue"
-                 | "return" Expr?
-                 | "spawn" Expr
-                 | "sync" Block
-                 | Expr
+Block           ::= "{" Stmt* "}"
+Stmt            ::= "let" "_" "=" Expr   (* Wildcard discard — rejects linear `unique` types *)
+                  | "let" "mut"? Ident (":" TypeExpr)? "=" Expr
+                  | Ident "=" Expr
+                  | "while" Expr Block
+                  | "break"
+                  | "continue"
+                  | "return" Expr?
+                  | "spawn" Expr
+                  | "sync" Block
+                  | Expr
 
 (* Expressions ordered from lowest to highest precedence *)
-Expr           ::= PipelineExpr
-PipelineExpr   ::= OrExpr ("|>" OrExpr)*
-OrExpr         ::= AndExpr ("or" AndExpr)*
-AndExpr        ::= EqualityExpr ("and" EqualityExpr)*
-EqualityExpr   ::= ComparisonExpr (("==" | "!=") ComparisonExpr)*
-ComparisonExpr ::= AdditiveExpr ((">" | "<" | ">=" | "<=") AdditiveExpr)*
-AdditiveExpr   ::= MultExpr (("+" | "-") MultExpr)*
-MultExpr       ::= UnaryExpr (("*" | "/" | "%") UnaryExpr)*
-UnaryExpr      ::= ("not" | "-") UnaryExpr | PostfixExpr
+Expr            ::= PipelineExpr
+PipelineExpr    ::= OrExpr ("|>" OrExpr)*
+OrExpr          ::= AndExpr ("or" AndExpr)*
+AndExpr         ::= EqualityExpr ("and" EqualityExpr)*
+EqualityExpr    ::= ComparisonExpr (("==" | "!=") ComparisonExpr)*
+ComparisonExpr  ::= AdditiveExpr ((">" | "<" | ">=" | "<=") AdditiveExpr)*
+AdditiveExpr    ::= MultExpr (("+" | "-") MultExpr)*
+MultExpr        ::= UnaryExpr (("*" | "/" | "%") UnaryExpr)*
+UnaryExpr       ::= ("not" | "-") UnaryExpr | PostfixExpr
 
-PostfixExpr    ::= PrimaryExpr (
-                     "(" ArgList ")"
-                   | "." Ident
-                   | "[" Expr "]"
-                 )*
+PostfixExpr     ::= PrimaryExpr (
+                      "(" ArgList ")"
+                    | "." Ident
+                    | "[" Expr "]"
+                  )*
 
-PrimaryExpr    ::= Literal
-                 | IfExpr
-                 | MatchExpr
-                 | Block
-                 | ListLiteral
-                 | StructInit
-                 | PathExpr
-                 | Ident
-                 | "(" Expr ")"
+PrimaryExpr     ::= Literal
+                  | IfExpr
+                  | MatchExpr
+                  | Block
+                  | ListLiteral
+                  | StructInit
+                  | PathExpr
+                  | Ident
+                  | "(" Expr ")"
 
-IfExpr         ::= "if" Expr Block ("else" (IfExpr | Block))?
-MatchExpr      ::= "match" Expr "{" (MatchArm ","?)* "}"
-MatchArm       ::= Pattern "=>" (Block | Expr)
-Pattern        ::= "_"
-                 | Literal
-                 | Ident "::" Ident ("(" Pattern ("," Pattern)* ")")?
-                 | Ident ("(" Pattern ("," Pattern)* ")")?
+IfExpr          ::= "if" Expr Block ("else" (IfExpr | Block))?
+MatchExpr       ::= "match" Expr "{" (MatchArm ","?)* "}"
+MatchArm        ::= Pattern "=>" (Block | Expr)
+Pattern         ::= "_"
+                  | Literal
+                  | Ident "::" Ident ("(" Pattern ("," Pattern)* ")")?
+                  | Ident ("(" Pattern ("," Pattern)* ")")?
 
-ListLiteral    ::= "[" (Expr ("," Expr)* ","?)? "]"
-StructInit     ::= Ident "{" (Ident ":" Expr ("," Ident ":" Expr)* ","?)? "}"
-PathExpr       ::= Ident "::" Ident ("(" ArgList ")")?
-ArgList        ::= (Expr ("," Expr)*)?
+ListLiteral     ::= "[" (Expr ("," Expr)* ","?)? "]"
+StructInit      ::= Ident "{" (Ident ":" Expr ("," Ident ":" Expr)* ","?)? "}"
+PathExpr        ::= Ident "::" Ident ("(" ArgList ")")?
+ArgList         ::= (Expr ("," Expr)*)?
 
-Literal        ::= IntLiteral | FloatLiteral | BoolLiteral | StringLiteral
-BoolLiteral    ::= "true" | "false"
+Literal         ::= IntLiteral | FloatLiteral | BoolLiteral | StringLiteral
+BoolLiteral     ::= "true" | "false"

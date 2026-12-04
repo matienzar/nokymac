@@ -17,8 +17,8 @@ impl QueryViewPets for VistaMongoPets {
     }
 }
 
-/// Drena hasta 50 eventos no publicados de `outbox_events` en PostgreSQL y los proyecta
-/// de forma idempotente (`upsert` por `_id`) hacia MongoDB `pets_view`.
+/// Drena hasta 50 eventos no publicados de `outbox_events` usando `pg_query_doc` + `jdoc_at` en `O(N)`
+/// (cero serialización SQL->texto y cero re-parseo cuadrático) y los proyecta hacia MongoDB `pets_view`.
 /// ```nokyma
 /// fn sincronizar_lectura(pg: PgCap, mongo: MongoCap) -> Int {
 ///     return procesar_outbox_batch(pg, mongo)
@@ -28,17 +28,17 @@ fn procesar_outbox_batch(pg: PgCap, mongo: MongoCap) -> Int
     ensures result >= 0
 {
     let sql_pendientes = "SELECT id, event_type, aggregate_id, payload_json FROM outbox_events WHERE published = FALSE ORDER BY id ASC LIMIT 50"
-    let filas_json = pg_query_json(pg, sql_pendientes, [])
-    let total = json_array_len(filas_json)
+    let filas_doc = pg_query_doc(pg, sql_pendientes, [])
+    let total = jdoc_len(filas_doc)
 
     let mut idx = 0
     let mut publicados = 0
     while idx < total {
-        let evento = json_array_get(filas_json, idx)
-        let ev_id = json_get_int(evento, "id")
-        let ev_tipo = json_get_str(evento, "event_type")
-        let agg_id = json_get_str(evento, "aggregate_id")
-        let payload = json_get_str(evento, "payload_json")
+        let evento = jdoc_at(filas_doc, idx)
+        let ev_id = jdoc_int(evento, "id")
+        let ev_tipo = jdoc_str(evento, "event_type")
+        let agg_id = jdoc_str(evento, "aggregate_id")
+        let payload = jdoc_str(evento, "payload_json")
 
         let proyectado = if ev_tipo == "PET_UPSERTED" {
             mongo_upsert_doc(mongo, "pets_view", agg_id, payload)

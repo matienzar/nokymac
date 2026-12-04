@@ -1,11 +1,11 @@
 # PetShop Full-Stack CRUD — PostgreSQL 16 + Transactional Outbox + MongoDB 7 CQRS
 
-Caso real de referencia empresarial escrito 100% en **Nokyma (`.nk`)**, demostrando cómo interactúan en un entorno contenedorizado (`Docker Compose`) los pilares del lenguaje:
-- **Escritura Relacional (`Command Model` en PostgreSQL 16):** driver nativo sobre protocolo binario v3.0 con autenticación `SCRAM-SHA-256`, consultas parametrizadas anti-SQLi (`$1..$n`) y transacciones lineales **`unique PgTx`**.
-- **Rollback Automático vía Perceus (`PERCEUS_DROP`):** si cualquier invariante de dominio falla tras un `INSERT`/`UPDATE` intermedio y la función hace `return` temprano sin invocar `pg_commit(tx)`, el compilador inyecta `Drop(tx)` y el runtime envía `ROLLBACK` automático al servidor SQL.
-- **Patrón Transactional Outbox (`outbox_events`):** la mutación de `pets` y la inserción del evento (`PET_UPSERTED` / `PET_DELETED`) ocurren en la **misma `unique PgTx`** (cero *dual-writes* inconsistentes).
-- **Lectura Desacoplada CQRS (`Query Model` en MongoDB 7):** el worker `procesar_outbox_batch` proyecta de forma idempotente (`_id` upsert sobre `OP_MSG` + `BSON`) hacia la colección `pets_view` servida por `GET /pets` y `GET /pets/:id`.
-- **Seguridad Zero-Trust:** confinado por `EnvCap`, `NetCap`, `PgCap`, `MongoCap` y validación `X-Nokyma-Token` en tiempo constante.
+Caso real de referencia empresarial escrito 100% en **Nokyma (`.nk`)**, demostrando cómo interactúan en un entorno contenedorizado (`Docker Compose`) los pilares de las Fases 1, 2 y 3 del lenguaje:
+- **JSON de Pasada Única y Cero Re-Parseo (`JsonDoc` + `pg_query_doc`):** el cuerpo HTTP se parsea **una única vez** en la frontera (`json_parse(cuerpo)` -> `JsonDoc`), validando campos requeridos en memoria con `jdoc_has_all(doc, ["name", "category", "price"])` (`O(log K)`), mientras que el worker Outbox itera lotes SQL directamente en `O(N)` mediante `pg_query_doc` + `jdoc_at` sin serializar ni re-parsear texto.
+- **Respuestas HTTP Tipadas sin Escapes (`http_json` + OpenAPI 3.1):** cero cadenas `"{\"error\":...}"` manuales; cada ruta responde con structs explícitos (`Mascota`, `ApiError`, `HealthStatus`, `OutboxFlushResult`, `DeletePetResult`) extraídos automáticamente a `components.schemas` en [`openapi.json`](../../docs/api/openapi.json).
+- **Escritura Relacional (`Command Model` en PostgreSQL 16):** driver nativo sobre protocolo binario v3.0 con autenticación `SCRAM-SHA-256`, consultas parametrizadas anti-SQLi (`$1..$n`) y transacciones lineales **`unique PgTx`** con **`ROLLBACK` automático vía Perceus (`PERCEUS_DROP`)** en cualquier `return` temprano.
+- **Patrón Transactional Outbox + MongoDB 7 CQRS:** la mutación de `pets` y la inserción en `outbox_events` ocurren en la **misma `unique PgTx`**, y `procesar_outbox_batch` proyecta idempotentemente (`_id` upsert sobre `OP_MSG` + `BSON`) hacia `pets_view`.
+- **Configuración Empresarial Multi-Stage CI/CD (`ConfigCap`):** [`config/`](config/) define `default.json` + `{dev,staging,prod}.json` fusionados con secretos inyectados por `EnvCap` (`NOKYMA_CFG__*`) y verificados en CI con `nokymac check-config`.
 
 ---
 
@@ -13,21 +13,27 @@ Caso real de referencia empresarial escrito 100% en **Nokyma (`.nk`)**, demostra
 
 | Archivo | Rol y Perfil de Capacidades |
 | :--- | :--- |
-| [`domain.nk`](domain.nk) | Tipos refinados (`PrecioMascota`, `NombreMascota`), entidad `Mascota` e interfaces Liskov `CommandStorePets` / `QueryViewPets` (**`PURE_COMPUTATION`**). |
-| [`create_pet.nk`](create_pet.nk) | Esquema SQL e implementación `RepoPostgresOutbox` con `unique PgTx` + `outbox_events`. |
-| [`outbox_relay.nk`](outbox_relay.nk) | Relay `procesar_outbox_batch` (PG -> Mongo) e implementación `VistaMongoPets` (`MongoCap`). |
-| [`handlers.nk`](handlers.nk) | Enrutador HTTP/1.1 REST vertical (`GET /health`, `POST/GET/PUT/DELETE /pets`, `POST /outbox/flush`). |
-| [`server.nk`](server.nk) | Punto de entrada de producción configurable por `EnvCap` para Docker/Kubernetes. |
+| [`domain.nk`](domain.nk) | Tipos refinados (`PrecioMascota`, `NombreMascota`), structs REST/OpenAPI e interfaces Liskov `CommandStorePets` (sobre `borrow JsonDoc`) y `QueryViewPets` (**`PURE_COMPUTATION`**). |
+| [`create_pet.nk`](create_pet.nk) | Esquema SQL e implementación `RepoPostgresOutbox` con `unique PgTx`, `jdoc_has_all`/`jdoc_*` y `outbox_events`. |
+| [`outbox_relay.nk`](outbox_relay.nk) | Relay `procesar_outbox_batch` en `O(N)` (`pg_query_doc` + `jdoc_at` -> `MongoCap`) e implementación `VistaMongoPets`. |
+| [`handlers.nk`](handlers.nk) | Enrutador HTTP/1.1 REST vertical con `json_parse` único en el borde y respuestas tipadas `http_json`. |
+| [`server.nk`](server.nk) | Punto de entrada multi-stage (`ConfigCap` + `EnvCap` + `FsCap`) listo para Docker/Kubernetes. |
+| [`config/`](config/) | Parametrización por entorno CI/CD: `default.json`, `dev.json`, `staging.json` y `prod.json`. |
 | [`e2e_verify.nk`](e2e_verify.nk) | Suite End-to-End automatizada (verifica CRUD, `401`, `400` + `ROLLBACK` Perceus y proyección CQRS). |
 
 ---
 
-## Ejecución Rápida con Docker Compose
+## Ejecución Rápida con Docker Compose y Validación de Configuración
 
 Desde la raíz del repositorio:
 
 ```bash
-# 1. Construir imagen multi-stage non-root y levantar PostgreSQL 16 + MongoDB 7 + PetShop API
+# 0. Validar esquemas de configuración CI/CD en todos los stages
+cargo run -- check-config demo/pet_shop/config dev
+cargo run -- check-config demo/pet_shop/config staging
+cargo run -- check-config demo/pet_shop/config prod
+
+# 1. Construir imagen multi-stage non-root y levantar PostgreSQL 16 + MongoDB 7 + PetShop API (NOKYMA_STAGE=prod)
 docker compose up -d --build
 
 # 2. Crear mascota (escribe en PostgreSQL + Outbox y proyecta a MongoDB CQRS)

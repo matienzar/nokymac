@@ -10,6 +10,7 @@
 | `NetCap` | Capacidad de red confinada a una lista blanca explícita de `host:puerto`. |
 | `EnvCap` | Capacidad de lectura de variables de entorno restringida por lista blanca. |
 | `ConfigCap` | Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`). |
+| `JsonDoc` | Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`. |
 | `Matrix` | Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus. |
 | `KvStore` | Almacén clave-valor transaccional en memoria. |
 | `KvTx` | Transacción lineal en memoria (`unique KvTx`) con `ROLLBACK` automático en `Drop`. |
@@ -29,6 +30,7 @@
 - **`HttpResult`** = `HttpOk(Int, String) | HttpErr(String)`
 - **`HttpInbound`** = `HttpReq(String, String, String, String, unique HttpReply)`
 - **`QueueLease`** = `QueueItem(unique QueueMsg) | QueueEmpty`
+- **`JsonParseResult`** = `JsonOk(JsonDoc) | JsonInvalid(String)`
 
 ## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso
 
@@ -373,6 +375,30 @@ fn demo_pg_rb(unique tx: PgTx) -> Bool {
 }
 ```
 
+#### `fn pg_query_doc(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> JsonDoc`
+
+- **Descripción:** Ejecuta un `SELECT` parametrizado devolviendo las filas directamente como `JsonDoc` en memoria (cero serialización/parseo intermedio).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_qdoc(pg: PgCap) -> Int {
+    let filas = pg_query_doc(pg, "SELECT id FROM pets WHERE status = $1", ["available"])
+    return jdoc_len(filas)
+}
+```
+
+#### `fn pg_tx_query_doc(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> JsonDoc`
+
+- **Descripción:** Ejecuta un `SELECT` parametrizado dentro de `borrow PgTx` devolviendo `JsonDoc` directo en memoria sin pasar por texto JSON.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {
+    let filas = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
+    return jdoc_len(filas)
+}
+```
+
 ### MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)
 
 Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).
@@ -552,9 +578,9 @@ fn demo_req(net: NetCap) -> HttpResult {
 }
 ```
 
-### JSON Canónico Determinista (RFC 8259)
+### JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)
 
-Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.
+Parseo único `O(|raw|)` hacia árbol inmutable `JsonDoc` con consultas en memoria `O(log K)` / `O(1)` (`jdoc_*`, cero re-parseo) y serialización canónica (`BTreeMap`).
 
 #### `fn json_valid(json_raw: String) -> Bool`
 
@@ -652,6 +678,174 @@ fn demo_jarrlen(filas: String) -> Int {
 ```nokyma
 fn demo_jarrget(filas: String) -> String {
     return json_array_get(filas, 0)
+}
+```
+
+#### `fn json_parse(json_raw: String) -> JsonParseResult`
+
+- **Descripción:** Parsea `json_raw` en una única pasada `O(|raw|)` devolviendo `JsonParseResult::JsonOk(JsonDoc)` o `JsonInvalid(motivo)` sin volver a parsear en cada acceso.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_jparse(raw: String) -> String {
+    return match json_parse(raw) {
+        JsonParseResult::JsonOk(doc) => jdoc_str_or(doc, "name", "anon"),
+        JsonParseResult::JsonInvalid(err) => "ERR:" + err,
+    }
+}
+```
+
+#### `fn jdoc_has(doc: borrow JsonDoc, clave: String) -> Bool`
+
+- **Descripción:** Consulta en memoria `O(log K)` si el objeto `JsonDoc` contiene `clave` (cero re-parseo).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_has(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has(doc, "id")
+}
+```
+
+#### `fn jdoc_has_all(doc: borrow JsonDoc, claves_requeridas: List[String]) -> Bool`
+
+- **Descripción:** Verifica en una sola llamada sobre el árbol ya parseado que todas las `claves_requeridas` existan en `doc`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_all(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has_all(doc, ["name", "category", "price"])
+}
+```
+
+#### `fn jdoc_str(doc: borrow JsonDoc, clave: String) -> String`
+
+- **Descripción:** Extrae en `O(log K)` el campo `String` de `doc` sin re-parsear texto.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_str(borrow doc: JsonDoc) -> String {
+    return jdoc_str(doc, "name")
+}
+```
+
+#### `fn jdoc_str_or(doc: borrow JsonDoc, clave: String, defecto: String) -> String`
+
+- **Descripción:** Extrae el campo `String` de `doc`, o devuelve `defecto` si la clave está ausente o es `null`; falla si existe con otro tipo.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_str_or(borrow doc: JsonDoc) -> String {
+    return jdoc_str_or(doc, "status", "available")
+}
+```
+
+#### `fn jdoc_int(doc: borrow JsonDoc, clave: String) -> Int`
+
+- **Descripción:** Extrae en `O(log K)` el campo entero `Int` de `doc`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_int(borrow doc: JsonDoc) -> Int {
+    return jdoc_int(doc, "id")
+}
+```
+
+#### `fn jdoc_int_or(doc: borrow JsonDoc, clave: String, defecto: Int) -> Int`
+
+- **Descripción:** Extrae el campo `Int` de `doc` o devuelve `defecto` si no está presente.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_int_or(borrow doc: JsonDoc) -> Int {
+    return jdoc_int_or(doc, "limit", 50)
+}
+```
+
+#### `fn jdoc_float(doc: borrow JsonDoc, clave: String) -> Float`
+
+- **Descripción:** Extrae en `O(log K)` el campo numérico `Float` de `doc`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_float(borrow doc: JsonDoc) -> Float {
+    return jdoc_float(doc, "price")
+}
+```
+
+#### `fn jdoc_float_or(doc: borrow JsonDoc, clave: String, defecto: Float) -> Float`
+
+- **Descripción:** Extrae el campo `Float` de `doc` o devuelve `defecto` si está ausente o es `null`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_float_or(borrow doc: JsonDoc) -> Float {
+    return jdoc_float_or(doc, "discount", 0.0)
+}
+```
+
+#### `fn jdoc_bool(doc: borrow JsonDoc, clave: String) -> Bool`
+
+- **Descripción:** Extrae en `O(log K)` el campo booleano `Bool` de `doc`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_bool(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool(doc, "published")
+}
+```
+
+#### `fn jdoc_bool_or(doc: borrow JsonDoc, clave: String, defecto: Bool) -> Bool`
+
+- **Descripción:** Extrae el campo `Bool` de `doc` o devuelve `defecto` si está ausente o es `null`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_bool_or(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool_or(doc, "published", false)
+}
+```
+
+#### `fn jdoc_len(doc: borrow JsonDoc) -> Int`
+
+- **Descripción:** Devuelve en tiempo constante `O(1)` la longitud de un `JsonDoc` de tipo Array u Object.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_len(borrow doc: JsonDoc) -> Int {
+    return jdoc_len(doc)
+}
+```
+
+#### `fn jdoc_get(doc: borrow JsonDoc, clave: String) -> JsonDoc`
+
+- **Descripción:** Obtiene en `O(log K)` el subdocumento `JsonDoc` anidado (objeto o array) asociado a `clave` sin re-parsear.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_get(borrow doc: JsonDoc) -> JsonDoc {
+    return jdoc_get(doc, "meta")
+}
+```
+
+#### `fn jdoc_at(doc_array: borrow JsonDoc, indice: Int) -> JsonDoc`
+
+- **Descripción:** Obtiene en `O(1)` el subdocumento `JsonDoc` en la posición `indice` de un array sin serializar ni re-parsear.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_at(borrow filas: JsonDoc) -> JsonDoc {
+    return jdoc_at(filas, 0)
+}
+```
+
+#### `fn jdoc_to_json(doc: borrow JsonDoc) -> String`
+
+- **Descripción:** Serializa un `JsonDoc` en memoria a texto JSON RFC 8259 canónico.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
+    return jdoc_to_json(doc)
 }
 ```
 

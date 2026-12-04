@@ -125,6 +125,7 @@ pub enum NativeHandle {
     NetCap(Arc<NetCapData>),
     EnvCap(Arc<EnvCapData>),
     ConfigCap(Arc<super::config::ConfigCapData>),
+    JsonDoc(Arc<super::json::JsonVal>),
     Matrix(super::tensor::MatrixData),
     KvStore(super::kv_tx::KvStoreHandle),
     KvTx(super::kv_tx::KvTxHandle),
@@ -153,6 +154,7 @@ impl fmt::Debug for NativeHandle {
             }
             NativeHandle::EnvCap(c) => write!(f, "EnvCap({} keys)", c.allowed_keys.len()),
             NativeHandle::ConfigCap(c) => write!(f, "ConfigCap(stage={})", c.stage),
+            NativeHandle::JsonDoc(_) => write!(f, "JsonDoc(<parsed>)"),
             NativeHandle::Matrix(m) => write!(f, "Matrix({}x{})", m.rows, m.cols),
             NativeHandle::KvStore(_) => write!(f, "KvStore(<open>)"),
             NativeHandle::KvTx(_) => write!(f, "KvTx(<active>)"),

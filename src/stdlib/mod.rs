@@ -6,6 +6,7 @@ pub mod docs_catalog;
 pub mod fs;
 pub mod http;
 pub mod json;
+pub mod json_doc;
 pub mod kv_tx;
 pub mod mongodb;
 pub mod postgres;
@@ -64,6 +65,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "NetCap",
         "EnvCap",
         "ConfigCap",
+        "JsonDoc",
         "Matrix",
         "KvStore",
         "KvTx",
@@ -131,6 +133,19 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
                 Variant {
                     name: "QueueEmpty".into(),
                     parameters: vec![],
+                },
+            ],
+        ),
+        (
+            "JsonParseResult",
+            vec![
+                Variant {
+                    name: "JsonOk".into(),
+                    parameters: vec![t_simple("JsonDoc")],
+                },
+                Variant {
+                    name: "JsonInvalid".into(),
+                    parameters: vec![t_simple("String")],
                 },
             ],
         ),
@@ -800,6 +815,100 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_borrow("ConfigCap"), t_simple("String")],
             return_type: t_simple("Bool"),
         },
+        // Motor JSON de Pasada Única O(1) (JsonDoc) y Consultas SQL Directas (Hito 3.5)
+        StdlibSignature {
+            name: "json_parse",
+            params: vec![t_simple("String")],
+            return_type: t_simple("JsonParseResult"),
+        },
+        StdlibSignature {
+            name: "jdoc_has",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "jdoc_has_all",
+            params: vec![t_borrow("JsonDoc"), t_list(t_simple("String"))],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "jdoc_str",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "jdoc_str_or",
+            params: vec![t_borrow("JsonDoc"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "jdoc_int",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "jdoc_int_or",
+            params: vec![t_borrow("JsonDoc"), t_simple("String"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "jdoc_float",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "jdoc_float_or",
+            params: vec![t_borrow("JsonDoc"), t_simple("String"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "jdoc_bool",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "jdoc_bool_or",
+            params: vec![t_borrow("JsonDoc"), t_simple("String"), t_simple("Bool")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "jdoc_len",
+            params: vec![t_borrow("JsonDoc")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "jdoc_get",
+            params: vec![t_borrow("JsonDoc"), t_simple("String")],
+            return_type: t_simple("JsonDoc"),
+        },
+        StdlibSignature {
+            name: "jdoc_at",
+            params: vec![t_borrow("JsonDoc"), t_simple("Int")],
+            return_type: t_simple("JsonDoc"),
+        },
+        StdlibSignature {
+            name: "jdoc_to_json",
+            params: vec![t_borrow("JsonDoc")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "pg_query_doc",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_simple("JsonDoc"),
+        },
+        StdlibSignature {
+            name: "pg_tx_query_doc",
+            params: vec![
+                t_borrow("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_simple("JsonDoc"),
+        },
     ]
 }
 
@@ -827,6 +936,9 @@ pub fn call_stdlib(
         return res;
     }
     if let Some(res) = fs::try_call_fs(func_name, &eval_args, limits) {
+        return res;
+    }
+    if let Some(res) = json_doc::try_call_json_doc(func_name, &eval_args, limits) {
         return res;
     }
     if let Some(res) = json::try_call_json(func_name, &eval_args) {

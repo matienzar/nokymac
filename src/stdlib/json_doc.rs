@@ -1,0 +1,247 @@
+//! Motor JSON de pasada única (`JsonDoc`) con acceso en memoria `O(log K)` / `O(1)` y cero re-parseo.
+//!
+//! Resuelve el cuello de botella de re-parsear un `String` en cada `json_has_key` / `json_get_*` /
+//! `json_array_get`: `json_parse(raw)` construye un árbol inmutable compartido `Arc<JsonVal>` una sola vez
+//! y devuelve el ADT seguro `JsonParseResult::JsonOk(doc) | JsonInvalid(motivo)`.
+
+use super::caps::NativeHandle;
+use super::json::{parse_json_str, JsonVal};
+use crate::runtime::vm::{Value, VmLimits};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+fn borrow_jdoc<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a JsonVal, String> {
+    match val {
+        Some(Value::Handle(NativeHandle::JsonDoc(doc))) => Ok(doc.as_ref()),
+        _ => Err(format!("{}: se esperaba JsonDoc", fn_name)),
+    }
+}
+
+fn borrow_jobj<'a>(
+    val: Option<&'a Value>,
+    fn_name: &str,
+) -> Result<&'a BTreeMap<String, JsonVal>, String> {
+    match borrow_jdoc(val, fn_name)? {
+        JsonVal::Obj(map) => Ok(map),
+        _ => Err(format!("{}: el JsonDoc no es un objeto JSON '{{...}}'", fn_name)),
+    }
+}
+
+fn count_json_nodes(v: &JsonVal) -> usize {
+    match v {
+        JsonVal::Arr(items) => 1 + items.iter().map(count_json_nodes).sum::<usize>(),
+        JsonVal::Obj(map) => 1 + map.values().map(count_json_nodes).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+pub fn try_call_json_doc(
+    func_name: &str,
+    args: &[Value],
+    limits: &VmLimits,
+) -> Option<Result<Value, String>> {
+    match func_name {
+        "json_parse" => Some(match args.first() {
+            Some(Value::String(raw)) => {
+                if let Err(e) = limits.check_alloc(raw.len(), "JsonParse") {
+                    return Some(Err(e));
+                }
+                match parse_json_str(raw) {
+                    Ok(val) => {
+                        if let Err(e) = limits.check_alloc(count_json_nodes(&val), "JsonParse") {
+                            return Some(Err(e));
+                        }
+                        Ok(Value::Enum {
+                            enum_name: "JsonParseResult".into(),
+                            variant: "JsonOk".into(),
+                            args: vec![Value::Handle(NativeHandle::JsonDoc(Arc::new(val)))],
+                        })
+                    }
+                    Err(reason) => Ok(Value::Enum {
+                        enum_name: "JsonParseResult".into(),
+                        variant: "JsonInvalid".into(),
+                        args: vec![Value::String(reason)],
+                    }),
+                }
+            }
+            _ => Err("json_parse espera (String)".into()),
+        }),
+        "jdoc_has" => Some(match (borrow_jobj(args.first(), "jdoc_has"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => Ok(Value::Bool(map.contains_key(key))),
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_has espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_has_all" => Some(match (borrow_jobj(args.first(), "jdoc_has_all"), args.get(1)) {
+            (Ok(map), Some(Value::List(keys))) => {
+                for item in keys {
+                    match item {
+                        Value::String(k) => {
+                            if !map.contains_key(k) {
+                                return Some(Ok(Value::Bool(false)));
+                            }
+                        }
+                        _ => {
+                            return Some(Err(
+                                "jdoc_has_all espera List[String] en el segundo argumento".into(),
+                            ))
+                        }
+                    }
+                }
+                Ok(Value::Bool(true))
+            }
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_has_all espera (JsonDoc, List[String])".into()),
+        }),
+        "jdoc_str" => Some(match (borrow_jobj(args.first(), "jdoc_str"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => match map.get(key) {
+                Some(JsonVal::Str(s)) => Ok(Value::String(s.clone())),
+                Some(_) => Err(format!("jdoc_str: el campo '{}' no es String", key)),
+                None => Err(format!("jdoc_str: clave '{}' no encontrada", key)),
+            },
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_str espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_str_or" => Some(
+            match (
+                borrow_jobj(args.first(), "jdoc_str_or"),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Ok(map), Some(Value::String(key)), Some(Value::String(fallback))) => {
+                    match map.get(key) {
+                        Some(JsonVal::Str(s)) => Ok(Value::String(s.clone())),
+                        None | Some(JsonVal::Null) => Ok(Value::String(fallback.clone())),
+                        Some(_) => Err(format!(
+                            "jdoc_str_or: el campo '{}' existe pero no es String",
+                            key
+                        )),
+                    }
+                }
+                (Err(e), _, _) => Err(e),
+                _ => Err("jdoc_str_or espera (JsonDoc, String, String)".into()),
+            },
+        ),
+        "jdoc_int" => Some(match (borrow_jobj(args.first(), "jdoc_int"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => match map.get(key) {
+                Some(JsonVal::Num(n)) => Ok(Value::Int(*n as i64)),
+                Some(_) => Err(format!("jdoc_int: el campo '{}' no es numérico", key)),
+                None => Err(format!("jdoc_int: clave '{}' no encontrada", key)),
+            },
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_int espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_int_or" => Some(
+            match (
+                borrow_jobj(args.first(), "jdoc_int_or"),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Ok(map), Some(Value::String(key)), Some(Value::Int(fallback))) => {
+                    match map.get(key) {
+                        Some(JsonVal::Num(n)) => Ok(Value::Int(*n as i64)),
+                        None | Some(JsonVal::Null) => Ok(Value::Int(*fallback)),
+                        Some(_) => Err(format!(
+                            "jdoc_int_or: el campo '{}' existe pero no es numérico",
+                            key
+                        )),
+                    }
+                }
+                (Err(e), _, _) => Err(e),
+                _ => Err("jdoc_int_or espera (JsonDoc, String, Int)".into()),
+            },
+        ),
+        "jdoc_float" => Some(match (borrow_jobj(args.first(), "jdoc_float"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => match map.get(key) {
+                Some(JsonVal::Num(n)) => Ok(Value::Float(*n)),
+                Some(_) => Err(format!("jdoc_float: el campo '{}' no es numérico", key)),
+                None => Err(format!("jdoc_float: clave '{}' no encontrada", key)),
+            },
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_float espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_float_or" => Some(
+            match (
+                borrow_jobj(args.first(), "jdoc_float_or"),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Ok(map), Some(Value::String(key)), Some(Value::Float(fallback))) => {
+                    match map.get(key) {
+                        Some(JsonVal::Num(n)) => Ok(Value::Float(*n)),
+                        None | Some(JsonVal::Null) => Ok(Value::Float(*fallback)),
+                        Some(_) => Err(format!(
+                            "jdoc_float_or: el campo '{}' existe pero no es numérico",
+                            key
+                        )),
+                    }
+                }
+                (Err(e), _, _) => Err(e),
+                _ => Err("jdoc_float_or espera (JsonDoc, String, Float)".into()),
+            },
+        ),
+        "jdoc_bool" => Some(match (borrow_jobj(args.first(), "jdoc_bool"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => match map.get(key) {
+                Some(JsonVal::Bool(b)) => Ok(Value::Bool(*b)),
+                Some(_) => Err(format!("jdoc_bool: el campo '{}' no es Bool", key)),
+                None => Err(format!("jdoc_bool: clave '{}' no encontrada", key)),
+            },
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_bool espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_bool_or" => Some(
+            match (
+                borrow_jobj(args.first(), "jdoc_bool_or"),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Ok(map), Some(Value::String(key)), Some(Value::Bool(fallback))) => {
+                    match map.get(key) {
+                        Some(JsonVal::Bool(b)) => Ok(Value::Bool(*b)),
+                        None | Some(JsonVal::Null) => Ok(Value::Bool(*fallback)),
+                        Some(_) => Err(format!(
+                            "jdoc_bool_or: el campo '{}' existe pero no es Bool",
+                            key
+                        )),
+                    }
+                }
+                (Err(e), _, _) => Err(e),
+                _ => Err("jdoc_bool_or espera (JsonDoc, String, Bool)".into()),
+            },
+        ),
+        "jdoc_len" => Some(borrow_jdoc(args.first(), "jdoc_len").and_then(|doc| match doc {
+            JsonVal::Arr(items) => Ok(Value::Int(items.len() as i64)),
+            JsonVal::Obj(map) => Ok(Value::Int(map.len() as i64)),
+            _ => Err("jdoc_len: solo aplica a JsonDoc de tipo Array u Object".into()),
+        })),
+        "jdoc_get" => Some(match (borrow_jobj(args.first(), "jdoc_get"), args.get(1)) {
+            (Ok(map), Some(Value::String(key))) => match map.get(key) {
+                Some(val) => Ok(Value::Handle(NativeHandle::JsonDoc(Arc::new(val.clone())))),
+                None => Err(format!("jdoc_get: clave '{}' no encontrada", key)),
+            },
+            (Err(e), _) => Err(e),
+            _ => Err("jdoc_get espera (JsonDoc, String)".into()),
+        }),
+        "jdoc_at" => Some(match (borrow_jdoc(args.first(), "jdoc_at"), args.get(1)) {
+            (Ok(JsonVal::Arr(items)), Some(Value::Int(idx))) => {
+                if *idx < 0 || (*idx as usize) >= items.len() {
+                    Err(format!(
+                        "jdoc_at: índice {} fuera de rango (len={})",
+                        idx,
+                        items.len()
+                    ))
+                } else {
+                    Ok(Value::Handle(NativeHandle::JsonDoc(Arc::new(
+                        items[*idx as usize].clone(),
+                    ))))
+                }
+            }
+            (Ok(_), _) => Err("jdoc_at: el JsonDoc no es un Array JSON '[...]'".into()),
+            (Err(e), _) => Err(e),
+        }),
+        "jdoc_to_json" => Some(
+            borrow_jdoc(args.first(), "jdoc_to_json")
+                .map(|doc| Value::String(doc.to_canonical_string())),
+        ),
+        _ => None,
+    }
+}

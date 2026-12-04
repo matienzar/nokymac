@@ -24,3 +24,10 @@ Para evitar ficheros monolíticos y mantener tiempos de compilación y diagnóst
 - `p2_06_mcp_server_and_introspection.rs` — Introspección AI-First (`nokymac inspect`) y servidor MCP JSON-RPC 2.0 (`nokymac mcp`).
 - `p2_07_postgres_mongo_outbox_cqrs.rs` — Drivers binarios nativos PostgreSQL v3.0 (`SCRAM-SHA-256`, `unique PgTx` con `ROLLBACK` automático en `Drop`) + MongoDB 7 (`OP_MSG`/`BSON`) + CRUD REST PetShop con Transactional Outbox E2E.
 - `p2_08_apidocs_generator.rs` — Generador determinista `nokymac doc` (Portal HTML, especificación OpenAPI 3.1.0 y referencias Markdown).
+
+### Fase 3 — Ergonomía Tipada, Config Multi-Stage CI/CD, Doctests, Corpus LLM y `JsonDoc` `O(1)`
+- `p3_01_ergonomics_and_openapi_schemas.rs` — Descarte seguro `let _ = expr` (rechazando tipos `unique`), respuestas tipadas `http_json` sin escapes y `components.schemas` en OpenAPI 3.1.
+- `p3_02_multistage_config.rs` — Fusión jerárquica `ConfigCap` (`default.json` + `<stage>.json` + `NOKYMA_CFG__*` vía `EnvCap`), detección de conflictos de esquema y `nokymac check-config`.
+- `p3_03_nk_doc_comments_and_doctests.rs` — Doc-comments `///` en `.nk`, doctests compilados en `nokymac doc` y aislamiento anti-*prompt-injection* en `inspect` (`--with-docs`).
+- `p3_04_stdlib_catalog_rustdoc_and_jsonl.rs` — Cobertura 100% del catálogo de 138 primitivas stdlib (compilando cada ejemplo `.nk`) y corpus `llms-full.txt` + `llm_training_examples.jsonl`.
+- `p3_05_zero_reparse_jsondoc.rs` — Motor JSON de pasada única (`json_parse`, `JsonDoc`, `jdoc_has_all`, `jdoc_get`, `jdoc_at`), límites `VmLimits` y consultas PostgreSQL directas `pg_query_doc` / `pg_tx_query_doc` sin re-parseo.

@@ -165,6 +165,27 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             conn.query_params(sql, &params)
                 .map(|(_, rows)| Value::String(JsonVal::Arr(rows).to_canonical_string()))
         }),
+        "pg_query_doc" => Some({
+            let pg = match borrow_pg(args.first(), "pg_query_doc") {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let sql = match args.get(1) {
+                Some(Value::String(s)) => s,
+                _ => return Some(Err("pg_query_doc espera SQL String en arg 2".into())),
+            };
+            let params = match extract_string_list(args.get(2), "pg_query_doc") {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut conn = match pg.open_conn() {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            conn.query_params(sql, &params).map(|(_, rows)| {
+                Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+            })
+        }),
         "pg_begin" => Some({
             let pg = match borrow_pg(args.first(), "pg_begin") {
                 Ok(p) => p,
@@ -246,6 +267,35 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             };
             conn.query_params(sql, &params)
                 .map(|(_, rows)| Value::String(JsonVal::Arr(rows).to_canonical_string()))
+        }),
+        "pg_tx_query_doc" => Some({
+            let tx_ref = match args.first() {
+                Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+                _ => {
+                    return Some(Err(
+                        "pg_tx_query_doc espera (borrow PgTx, String, List[String])".into(),
+                    ))
+                }
+            };
+            let sql = match args.get(1) {
+                Some(Value::String(s)) => s,
+                _ => return Some(Err("pg_tx_query_doc: sql debe ser String".into())),
+            };
+            let params = match extract_string_list(args.get(2), "pg_tx_query_doc") {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut guard = tx_ref.0.lock().unwrap();
+            if guard.finalized {
+                return Some(Err("pg_tx_query_doc: PgTx ya finalizada".into()));
+            }
+            let conn = match guard.conn.as_mut() {
+                Some(c) => c,
+                None => return Some(Err("PgTx sin conexión activa".into())),
+            };
+            conn.query_params(sql, &params).map(|(_, rows)| {
+                Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+            })
         }),
         "pg_commit" => Some({
             if args.len() != 1 {

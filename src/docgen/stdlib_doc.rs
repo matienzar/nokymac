@@ -50,8 +50,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)"
     } else if name.starts_with("fs_") {
         "Sistema de Ficheros Atómico Confinado (`FsCap`)"
-    } else if name.starts_with("json_") {
-        "JSON Canónico Determinista (RFC 8259)"
+    } else if name.starts_with("json_") || name.starts_with("jdoc_") {
+        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)"
     } else if name.starts_with("kv_") {
         "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)"
     } else if name.starts_with("queue_") {
@@ -89,8 +89,8 @@ fn category_description(cat: &str) -> &'static str {
         "Sistema de Ficheros Atómico Confinado (`FsCap`)" => {
             "Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos."
         }
-        "JSON Canónico Determinista (RFC 8259)" => {
-            "Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON."
+        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)" => {
+            "Parseo único `O(|raw|)` hacia árbol inmutable `JsonDoc` con consultas en memoria `O(log K)` / `O(1)` (`jdoc_*`, cero re-parseo) y serialización canónica (`BTreeMap`)."
         }
         "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)" => {
             "Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`."
@@ -158,7 +158,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
         "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)",
         "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)",
         "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)",
-        "JSON Canónico Determinista (RFC 8259)",
+        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)",
         "Sistema de Ficheros Atómico Confinado (`FsCap`)",
         "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)",
         "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)",
@@ -229,6 +229,7 @@ pub fn render_stdlib_markdown() -> String {
             "NetCap" => "Capacidad de red confinada a una lista blanca explícita de `host:puerto`.",
             "EnvCap" => "Capacidad de lectura de variables de entorno restringida por lista blanca.",
             "ConfigCap" => "Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`).",
+            "JsonDoc" => "Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`.",
             "PgCap" => "Capacidad de conexión autenticada (SCRAM-SHA-256) a PostgreSQL v3.0.",
             "PgTx" => "Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`.",
             "MongoCap" => "Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`).",

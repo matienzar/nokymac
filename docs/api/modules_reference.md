@@ -164,8 +164,10 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/create_pet.nk
 security_profile: CAPABILITY_GATED (required=[PgCap], minted=[])
+/// Adaptador transaccional PostgreSQL 16 + Transactional Outbox con cero re-parseo JSON.
 struct RepoPostgresOutbox = { pg: PgCap }
 impl CommandStorePets for RepoPostgresOutbox [registrar_mascota, actualizar_mascota, eliminar_mascota]
+/// Inicializa de forma idempotente las tablas `pets` y `outbox_events` en PostgreSQL.
 fn init_pg_schema(pg: PgCap) -> Bool
 ```
 
@@ -197,12 +199,13 @@ struct ShutdownAck = { shutdown: Bool }
 /// Resultado algebraico (ADT sin excepciones) de cualquier comando de escritura sobre PostgreSQL.
 adt CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
 /// Contrato Liskov del almacén transaccional de escritura (PostgreSQL + Outbox).
+/// Recibe `borrow JsonDoc` pre-parseado una única vez en la frontera HTTP (`O(log K)`, cero re-parseo).
 interface CommandStorePets {
   /// Inserta o actualiza una mascota y registra su evento `PET_UPSERTED` en la misma `unique PgTx`.
-  fn registrar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+  fn registrar_mascota(self: borrow Self, id: String, doc: borrow JsonDoc) -> CmdResult
     requires id.length > 0
   /// Actualiza una mascota existente o revierte automáticamente la `unique PgTx` si no existe.
-  fn actualizar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+  fn actualizar_mascota(self: borrow Self, id: String, doc: borrow JsonDoc) -> CmdResult
     requires id.length > 0
   /// Elimina una mascota y emite `PET_DELETED` en `outbox_events` de forma atómica.
   fn eliminar_mascota(self: borrow Self, id: String) -> CmdResult
@@ -253,8 +256,12 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/handlers.nk
 security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+/// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
 fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Unit
+/// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
+/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
 ```
 
@@ -269,8 +276,8 @@ security_profile: CAPABILITY_GATED (required=[MongoCap, PgCap], minted=[])
 /// Proyección de lectura CQRS respaldada por MongoDB 7 (`OP_MSG` + `BSON`).
 struct VistaMongoPets = { mongo: MongoCap }
 impl QueryViewPets for VistaMongoPets [obtener_por_id, listar_catalogo]
-/// Drena hasta 50 eventos no publicados de `outbox_events` en PostgreSQL y los proyecta
-/// de forma idempotente (`upsert` por `_id`) hacia MongoDB `pets_view`.
+/// Drena hasta 50 eventos no publicados de `outbox_events` usando `pg_query_doc` + `jdoc_at` en `O(N)`
+/// (cero serialización SQL->texto y cero re-parseo cuadrático) y los proyecta hacia MongoDB `pets_view`.
 /// ```nokyma
 /// fn sincronizar_lectura(pg: PgCap, mongo: MongoCap) -> Int {
 ///     return procesar_outbox_batch(pg, mongo)

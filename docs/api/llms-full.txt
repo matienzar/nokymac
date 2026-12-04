@@ -289,6 +289,26 @@ fn demo_pg_rb(unique tx: PgTx) -> Bool {
 }
 ```
 
+#### `fn pg_query_doc(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> JsonDoc`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Ejecuta un `SELECT` parametrizado devolviendo las filas directamente como `JsonDoc` en memoria (cero serialización/parseo intermedio).
+```nokyma
+fn demo_pg_qdoc(pg: PgCap) -> Int {
+    let filas = pg_query_doc(pg, "SELECT id FROM pets WHERE status = $1", ["available"])
+    return jdoc_len(filas)
+}
+```
+
+#### `fn pg_tx_query_doc(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> JsonDoc`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Ejecuta un `SELECT` parametrizado dentro de `borrow PgTx` devolviendo `JsonDoc` directo en memoria sin pasar por texto JSON.
+```nokyma
+fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {
+    let filas = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
+    return jdoc_len(filas)
+}
+```
+
 ### MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)
 Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).
 
@@ -436,8 +456,8 @@ fn demo_req(net: NetCap) -> HttpResult {
 }
 ```
 
-### JSON Canónico Determinista (RFC 8259)
-Serialización con claves ordenadas lexicográficamente (`BTreeMap`) e inspección tipada de objetos y arrays JSON.
+### JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)
+Parseo único `O(|raw|)` hacia árbol inmutable `JsonDoc` con consultas en memoria `O(log K)` / `O(1)` (`jdoc_*`, cero re-parseo) y serialización canónica (`BTreeMap`).
 
 #### `fn json_valid(json_raw: String) -> Bool`
 - **Memoria/Propiedad:** Valor puro / inmutable
@@ -517,6 +537,144 @@ fn demo_jarrlen(filas: String) -> Int {
 ```nokyma
 fn demo_jarrget(filas: String) -> String {
     return json_array_get(filas, 0)
+}
+```
+
+#### `fn json_parse(json_raw: String) -> JsonParseResult`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Parsea `json_raw` en una única pasada `O(|raw|)` devolviendo `JsonParseResult::JsonOk(JsonDoc)` o `JsonInvalid(motivo)` sin volver a parsear en cada acceso.
+```nokyma
+fn demo_jparse(raw: String) -> String {
+    return match json_parse(raw) {
+        JsonParseResult::JsonOk(doc) => jdoc_str_or(doc, "name", "anon"),
+        JsonParseResult::JsonInvalid(err) => "ERR:" + err,
+    }
+}
+```
+
+#### `fn jdoc_has(doc: borrow JsonDoc, clave: String) -> Bool`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Consulta en memoria `O(log K)` si el objeto `JsonDoc` contiene `clave` (cero re-parseo).
+```nokyma
+fn demo_jdoc_has(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has(doc, "id")
+}
+```
+
+#### `fn jdoc_has_all(doc: borrow JsonDoc, claves_requeridas: List[String]) -> Bool`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Verifica en una sola llamada sobre el árbol ya parseado que todas las `claves_requeridas` existan en `doc`.
+```nokyma
+fn demo_jdoc_all(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has_all(doc, ["name", "category", "price"])
+}
+```
+
+#### `fn jdoc_str(doc: borrow JsonDoc, clave: String) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae en `O(log K)` el campo `String` de `doc` sin re-parsear texto.
+```nokyma
+fn demo_jdoc_str(borrow doc: JsonDoc) -> String {
+    return jdoc_str(doc, "name")
+}
+```
+
+#### `fn jdoc_str_or(doc: borrow JsonDoc, clave: String, defecto: String) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae el campo `String` de `doc`, o devuelve `defecto` si la clave está ausente o es `null`; falla si existe con otro tipo.
+```nokyma
+fn demo_jdoc_str_or(borrow doc: JsonDoc) -> String {
+    return jdoc_str_or(doc, "status", "available")
+}
+```
+
+#### `fn jdoc_int(doc: borrow JsonDoc, clave: String) -> Int`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae en `O(log K)` el campo entero `Int` de `doc`.
+```nokyma
+fn demo_jdoc_int(borrow doc: JsonDoc) -> Int {
+    return jdoc_int(doc, "id")
+}
+```
+
+#### `fn jdoc_int_or(doc: borrow JsonDoc, clave: String, defecto: Int) -> Int`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae el campo `Int` de `doc` o devuelve `defecto` si no está presente.
+```nokyma
+fn demo_jdoc_int_or(borrow doc: JsonDoc) -> Int {
+    return jdoc_int_or(doc, "limit", 50)
+}
+```
+
+#### `fn jdoc_float(doc: borrow JsonDoc, clave: String) -> Float`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae en `O(log K)` el campo numérico `Float` de `doc`.
+```nokyma
+fn demo_jdoc_float(borrow doc: JsonDoc) -> Float {
+    return jdoc_float(doc, "price")
+}
+```
+
+#### `fn jdoc_float_or(doc: borrow JsonDoc, clave: String, defecto: Float) -> Float`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae el campo `Float` de `doc` o devuelve `defecto` si está ausente o es `null`.
+```nokyma
+fn demo_jdoc_float_or(borrow doc: JsonDoc) -> Float {
+    return jdoc_float_or(doc, "discount", 0.0)
+}
+```
+
+#### `fn jdoc_bool(doc: borrow JsonDoc, clave: String) -> Bool`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae en `O(log K)` el campo booleano `Bool` de `doc`.
+```nokyma
+fn demo_jdoc_bool(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool(doc, "published")
+}
+```
+
+#### `fn jdoc_bool_or(doc: borrow JsonDoc, clave: String, defecto: Bool) -> Bool`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Extrae el campo `Bool` de `doc` o devuelve `defecto` si está ausente o es `null`.
+```nokyma
+fn demo_jdoc_bool_or(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool_or(doc, "published", false)
+}
+```
+
+#### `fn jdoc_len(doc: borrow JsonDoc) -> Int`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Devuelve en tiempo constante `O(1)` la longitud de un `JsonDoc` de tipo Array u Object.
+```nokyma
+fn demo_jdoc_len(borrow doc: JsonDoc) -> Int {
+    return jdoc_len(doc)
+}
+```
+
+#### `fn jdoc_get(doc: borrow JsonDoc, clave: String) -> JsonDoc`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Obtiene en `O(log K)` el subdocumento `JsonDoc` anidado (objeto o array) asociado a `clave` sin re-parsear.
+```nokyma
+fn demo_jdoc_get(borrow doc: JsonDoc) -> JsonDoc {
+    return jdoc_get(doc, "meta")
+}
+```
+
+#### `fn jdoc_at(doc_array: borrow JsonDoc, indice: Int) -> JsonDoc`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Obtiene en `O(1)` el subdocumento `JsonDoc` en la posición `indice` de un array sin serializar ni re-parsear.
+```nokyma
+fn demo_jdoc_at(borrow filas: JsonDoc) -> JsonDoc {
+    return jdoc_at(filas, 0)
+}
+```
+
+#### `fn jdoc_to_json(doc: borrow JsonDoc) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Serializa un `JsonDoc` en memoria a texto JSON RFC 8259 canónico.
+```nokyma
+fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
+    return jdoc_to_json(doc)
 }
 ```
 
@@ -1304,8 +1462,10 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/create_pet.nk
 security_profile: CAPABILITY_GATED (required=[PgCap], minted=[])
+/// Adaptador transaccional PostgreSQL 16 + Transactional Outbox con cero re-parseo JSON.
 struct RepoPostgresOutbox = { pg: PgCap }
 impl CommandStorePets for RepoPostgresOutbox [registrar_mascota, actualizar_mascota, eliminar_mascota]
+/// Inicializa de forma idempotente las tablas `pets` y `outbox_events` en PostgreSQL.
 fn init_pg_schema(pg: PgCap) -> Bool
 ```
 
@@ -1336,12 +1496,13 @@ struct ShutdownAck = { shutdown: Bool }
 /// Resultado algebraico (ADT sin excepciones) de cualquier comando de escritura sobre PostgreSQL.
 adt CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
 /// Contrato Liskov del almacén transaccional de escritura (PostgreSQL + Outbox).
+/// Recibe `borrow JsonDoc` pre-parseado una única vez en la frontera HTTP (`O(log K)`, cero re-parseo).
 interface CommandStorePets {
   /// Inserta o actualiza una mascota y registra su evento `PET_UPSERTED` en la misma `unique PgTx`.
-  fn registrar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+  fn registrar_mascota(self: borrow Self, id: String, doc: borrow JsonDoc) -> CmdResult
     requires id.length > 0
   /// Actualiza una mascota existente o revierte automáticamente la `unique PgTx` si no existe.
-  fn actualizar_mascota(self: borrow Self, id: String, body_json: String) -> CmdResult
+  fn actualizar_mascota(self: borrow Self, id: String, doc: borrow JsonDoc) -> CmdResult
     requires id.length > 0
   /// Elimina una mascota y emite `PET_DELETED` en `outbox_events` de forma atómica.
   fn eliminar_mascota(self: borrow Self, id: String) -> CmdResult
@@ -1384,8 +1545,12 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/handlers.nk
 security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+/// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
 fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Unit
+/// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
+/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
 ```
 
@@ -1396,8 +1561,8 @@ security_profile: CAPABILITY_GATED (required=[MongoCap, PgCap], minted=[])
 /// Proyección de lectura CQRS respaldada por MongoDB 7 (`OP_MSG` + `BSON`).
 struct VistaMongoPets = { mongo: MongoCap }
 impl QueryViewPets for VistaMongoPets [obtener_por_id, listar_catalogo]
-/// Drena hasta 50 eventos no publicados de `outbox_events` en PostgreSQL y los proyecta
-/// de forma idempotente (`upsert` por `_id`) hacia MongoDB `pets_view`.
+/// Drena hasta 50 eventos no publicados de `outbox_events` usando `pg_query_doc` + `jdoc_at` en `O(N)`
+/// (cero serialización SQL->texto y cero re-parseo cuadrático) y los proyecta hacia MongoDB `pets_view`.
 /// ```nokyma
 /// fn sincronizar_lectura(pg: PgCap, mongo: MongoCap) -> Int {
 ///     return procesar_outbox_batch(pg, mongo)

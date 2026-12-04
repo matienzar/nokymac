@@ -1,12 +1,8 @@
-// Enrutador HTTP/1.1 REST Vertical para PetShop CQRS (Cero middlewares ocultos, cero escapes JSON)
-// - Respuestas tipadas con `reply |> http_json(status, struct)` -> esquema OpenAPI 3.1 exacto
-// - Comandos (POST / PUT / DELETE) -> PostgreSQL + Transactional Outbox (autenticados con X-Nokyma-Token)
-// - Consultas (GET /pets, GET /pets/:id) -> MongoDB 7 `pets_view` (CQRS Read Model)
-
 import "domain.nk"
 import "create_pet.nk"
 import "outbox_relay.nk"
 
+/// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
 fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) {
     match res {
         CmdResult::CmdOk(code, mascota) => {
@@ -27,6 +23,7 @@ fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: Mong
     }
 }
 
+/// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String {
     if str_starts_with(ruta, "/pets/") and (ruta.length > 6) {
         return str_slice(ruta, 6, ruta.length)
@@ -34,6 +31,8 @@ fn extraer_id_ruta_pets(ruta: String) -> String {
     return ""
 }
 
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
+/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
 fn atender_peticion_rest(
     srv: HttpListener,
     repo_cmd: RepoPostgresOutbox,
@@ -88,23 +87,23 @@ fn atender_peticion_rest(
                 return true
             }
 
-            // 4. Comandos CRUD sobre PostgreSQL + Outbox
+            // 4. Comandos CRUD sobre PostgreSQL + Outbox (parseo único O(|cuerpo|) en frontera HTTP)
             if (metodo == "POST") and (ruta == "/pets") {
-                if not json_valid(cuerpo) {
-                    reply |> http_json(400, ApiError { error: "invalid_json" })
-                    return true
+                match json_parse(cuerpo) {
+                    JsonParseResult::JsonInvalid(_motivo) => {
+                        reply |> http_json(400, ApiError { error: "invalid_json" })
+                    },
+                    JsonParseResult::JsonOk(doc) => {
+                        let fallback_id = "pet-" + str_slice(sha256(cuerpo), 0, 8)
+                        let pet_id = jdoc_str_or(doc, "id", fallback_id)
+                        if pet_id.length == 0 {
+                            reply |> http_json(400, ApiError { error: "empty_id" })
+                        } else {
+                            let cmd_res = repo_cmd.registrar_mascota(pet_id, doc)
+                            responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                        }
+                    },
                 }
-                let pet_id = if json_has_key(cuerpo, "id") {
-                    json_get_str(cuerpo, "id")
-                } else {
-                    "pet-" + str_slice(sha256(cuerpo), 0, 8)
-                }
-                if pet_id.length == 0 {
-                    reply |> http_json(400, ApiError { error: "empty_id" })
-                    return true
-                }
-                let cmd_res = repo_cmd.registrar_mascota(pet_id, cuerpo)
-                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
                 return true
             }
 
@@ -114,8 +113,15 @@ fn atender_peticion_rest(
                     reply |> http_json(400, ApiError { error: "missing_pet_id" })
                     return true
                 }
-                let cmd_res = repo_cmd.actualizar_mascota(pet_id, cuerpo)
-                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                match json_parse(cuerpo) {
+                    JsonParseResult::JsonInvalid(_motivo) => {
+                        reply |> http_json(400, ApiError { error: "invalid_json" })
+                    },
+                    JsonParseResult::JsonOk(doc) => {
+                        let cmd_res = repo_cmd.actualizar_mascota(pet_id, doc)
+                        responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                    },
+                }
                 return true
             }
 

@@ -48,13 +48,14 @@ struct ShutdownAck {
 type CmdResult = CmdOk(Int, Mascota) | CmdDeleted(DeletePetResult) | CmdErr(Int, ApiError)
 
 /// Contrato Liskov del almacén transaccional de escritura (PostgreSQL + Outbox).
+/// Recibe `borrow JsonDoc` pre-parseado una única vez en la frontera HTTP (`O(log K)`, cero re-parseo).
 interface CommandStorePets {
     /// Inserta o actualiza una mascota y registra su evento `PET_UPSERTED` en la misma `unique PgTx`.
-    fn registrar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult
+    fn registrar_mascota(borrow self: Self, id: String, borrow doc: JsonDoc) -> CmdResult
         requires id.length > 0
 
     /// Actualiza una mascota existente o revierte automáticamente la `unique PgTx` si no existe.
-    fn actualizar_mascota(borrow self: Self, id: String, body_json: String) -> CmdResult
+    fn actualizar_mascota(borrow self: Self, id: String, borrow doc: JsonDoc) -> CmdResult
         requires id.length > 0
 
     /// Elimina una mascota y emite `PET_DELETED` en `outbox_events` de forma atómica.
