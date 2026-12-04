@@ -82,6 +82,32 @@ impl LoweringContext {
         }
     }
 
+    fn lower_type_expr(ty: &TypeExpr) -> IrType {
+        match ty {
+            TypeExpr::Simple {
+                qualifier,
+                name,
+                generics,
+            } => {
+                let base = if name == "Unit" && generics.is_empty() {
+                    IrType::Unit
+                } else if generics.is_empty() {
+                    IrType::Named(name.clone())
+                } else {
+                    IrType::Named(format!("{}[...]", name))
+                };
+                match qualifier {
+                    Some(LinearQualifier::Unique) => IrType::Unique(Box::new(base)),
+                    Some(LinearQualifier::Borrow) => IrType::Borrow(Box::new(base)),
+                    None => base,
+                }
+            }
+            TypeExpr::Sum(_) => IrType::Named("Sum".into()),
+            TypeExpr::Product(_) => IrType::Named("Product".into()),
+            TypeExpr::Channel(_) => IrType::Named("Channel".into()),
+        }
+    }
+
     fn lower_fn(&mut self, f: &FnDecl, is_task: bool) -> IrFunction {
         self.var_refinements.clear();
         self.resolver.reset_fn_scope(&f.params);
@@ -91,7 +117,7 @@ impl LoweringContext {
             .iter()
             .map(|p| IrParam {
                 name: p.name.clone(),
-                ty: IrType::Named("Unknown".into()),
+                ty: Self::lower_type_expr(&p.type_expr),
                 qualifier: p.qualifier.clone(),
             })
             .collect();
@@ -176,10 +202,16 @@ impl LoweringContext {
             ir_body = preamble;
         }
 
+        let return_type = f
+            .return_type
+            .as_ref()
+            .map(Self::lower_type_expr)
+            .unwrap_or(IrType::Unit);
+
         IrFunction {
             name: f.name.clone(),
             params,
-            return_type: IrType::Unit,
+            return_type,
             is_task,
             body: ir_body,
         }
@@ -194,7 +226,7 @@ impl LoweringContext {
             .iter()
             .map(|p| IrParam {
                 name: p.name.clone(),
-                ty: IrType::Named("Unknown".into()),
+                ty: Self::lower_type_expr(&p.type_expr),
                 qualifier: p.qualifier.clone(),
             })
             .collect();
@@ -211,7 +243,7 @@ impl LoweringContext {
     fn lower_type_decl(&mut self, t: &TypeDecl) -> IrTypeDef {
         IrTypeDef {
             name: t.name.clone(),
-            base_type: IrType::Named("Unknown".into()),
+            base_type: Self::lower_type_expr(&t.type_expr),
             refinement: t.refinement.as_ref().map(|r| self.lower_expr(r)),
         }
     }

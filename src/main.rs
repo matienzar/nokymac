@@ -14,6 +14,7 @@ fn print_usage() {
     eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
     eprintln!("  inspect [--json] <archivo.nk>                      : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
     eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
+    eprintln!("  build [--native] [--emit-c] [-o <bin>] <archivo.nk>: Compila Nokyma IR + Perceus a binario nativo AOT (-O3 SIMD).");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
     eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
     eprintln!("  doc [--out <dir>] [<ruta_nk_o_dir>]                : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
@@ -161,6 +162,8 @@ fn main() {
     let mut json_mode = false;
     let mut with_docs = false;
     let mut use_ir_vm = false;
+    let mut emit_c_only = false;
+    let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
 
@@ -170,6 +173,16 @@ fn main() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
             "--ir" => use_ir_vm = true,
+            "--native" => {}
+            "--emit-c" => emit_c_only = true,
+            "-o" | "--out" => {
+                i += 1;
+                let out = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '-o' requiere una ruta de salida.");
+                    process::exit(1);
+                });
+                output_path = Some(out);
+            }
             "--max-steps" => {
                 i += 1;
                 let val = args.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
@@ -186,7 +199,7 @@ fn main() {
                 });
                 limits.max_collection_items = Some(val);
             }
-            other if other.starts_with("--") => {
+            other if other.starts_with('-') => {
                 eprintln!("❌ Opción desconocida: {}", other);
                 print_usage();
                 process::exit(1);
@@ -212,9 +225,9 @@ fn main() {
         }
     };
 
-    if !matches!(command, "check" | "inspect" | "run" | "disasm") {
+    if !matches!(command, "check" | "inspect" | "run" | "build" | "disasm") {
         eprintln!(
-            "❌ Comando desconocido: {}. Usa 'check', 'inspect', 'run', 'disasm', 'check-config', 'doc' o 'mcp'.",
+            "❌ Comando desconocido: {}. Usa 'check', 'inspect', 'run', 'build', 'disasm', 'check-config', 'doc' o 'mcp'.",
             command
         );
         print_usage();
@@ -275,6 +288,51 @@ fn main() {
     let mut lowerer = lower::LoweringContext::new();
     let mut ir_module = lowerer.lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir_module);
+
+    if command == "build" {
+        if emit_c_only {
+            match nokymac::codegen::emit_c11_program(&ir_module) {
+                Ok(c_src) => {
+                    if let Some(out_file) = output_path {
+                        if let Err(e) = std::fs::write(&out_file, c_src) {
+                            eprintln!("❌ Error escribiendo '{}': {}", out_file, e);
+                            process::exit(1);
+                        }
+                        println!("✅ Código C11 AOT emitido en '{}'.", out_file);
+                    } else {
+                        print!("{}", c_src);
+                    }
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+
+        let default_bin = Path::new(&filename)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("a.out")
+            .to_string();
+        let target_bin = output_path.unwrap_or(default_bin);
+        match nokymac::codegen::compile_native_binary(&ir_module, Path::new(&target_bin), None) {
+            Ok(rep) => {
+                println!(
+                    "✅ Binario nativo AOT compilado en '{}' ({}, {} bytes C11 + Perceus + SIMD).",
+                    rep.output_path.display(),
+                    rep.compiler_used,
+                    rep.c_bytes
+                );
+                return;
+            }
+            Err(e) => {
+                eprintln!("❌ {}", e);
+                process::exit(1);
+            }
+        }
+    }
 
     if command == "disasm" {
         match bytecode::BytecodeCompiler::compile_module(&ir_module) {

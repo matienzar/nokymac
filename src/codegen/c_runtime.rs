@@ -1,0 +1,572 @@
+//! Runtime C11 minimalista con conteo de referencias **Perceus** (`Dup`/`Drop`/`Move` in-place)
+//! y kernels matriciales 2D por bloques (`32x32`) con punteros `restrict` para auto-vectorización SIMD/FMA.
+
+pub const C11_PERCEUS_RUNTIME: &str = r#"#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+typedef enum {
+    NK_UNIT = 0,
+    NK_INT = 1,
+    NK_FLOAT = 2,
+    NK_BOOL = 3,
+    NK_STR = 4,
+    NK_LIST = 5,
+    NK_STRUCT = 6,
+    NK_ENUM = 7,
+    NK_MAT = 8
+} NkTag;
+
+typedef struct NkVal NkVal;
+typedef struct NkStr NkStr;
+typedef struct NkList NkList;
+typedef struct NkStruct NkStruct;
+typedef struct NkEnum NkEnum;
+typedef struct NkMat NkMat;
+
+struct NkVal {
+    uint8_t tag;
+    union {
+        int64_t i;
+        double f;
+        bool b;
+        NkStr* s;
+        NkList* list;
+        NkStruct* st;
+        NkEnum* en;
+        NkMat* mat;
+    } u;
+};
+
+struct NkStr {
+    uint32_t rc;
+    size_t len;
+    char data[];
+};
+
+struct NkList {
+    uint32_t rc;
+    size_t len;
+    size_t cap;
+    NkVal* items;
+};
+
+typedef struct {
+    const char* name;
+    NkVal val;
+} NkField;
+
+struct NkStruct {
+    uint32_t rc;
+    const char* type_name;
+    size_t field_count;
+    NkField* fields;
+};
+
+struct NkEnum {
+    uint32_t rc;
+    const char* enum_name;
+    const char* variant;
+    size_t argc;
+    NkVal* args;
+};
+
+struct NkMat {
+    uint32_t rc;
+    size_t rows;
+    size_t cols;
+    double* data;
+};
+
+static uint64_t nk_in_place_reuses = 0;
+
+static inline NkVal nk_unit(void) {
+    NkVal v; v.tag = NK_UNIT; v.u.i = 0; return v;
+}
+static inline NkVal nk_int(int64_t x) {
+    NkVal v; v.tag = NK_INT; v.u.i = x; return v;
+}
+static inline NkVal nk_float(double x) {
+    NkVal v; v.tag = NK_FLOAT; v.u.f = x; return v;
+}
+static inline NkVal nk_bool(bool x) {
+    NkVal v; v.tag = NK_BOOL; v.u.b = x; return v;
+}
+
+static NkVal nk_str_from_n(const char* raw, size_t len) {
+    NkStr* s = (NkStr*)malloc(sizeof(NkStr) + len + 1);
+    if (!s) { fprintf(stderr, "OOM NkStr\n"); exit(3); }
+    s->rc = 1;
+    s->len = len;
+    if (len > 0) memcpy(s->data, raw, len);
+    s->data[len] = '\0';
+    NkVal v; v.tag = NK_STR; v.u.s = s;
+    return v;
+}
+
+static inline NkVal nk_str_lit(const char* raw) {
+    return nk_str_from_n(raw, strlen(raw));
+}
+
+static inline NkVal nk_retain(NkVal v) {
+    switch (v.tag) {
+        case NK_STR: v.u.s->rc++; break;
+        case NK_LIST: v.u.list->rc++; break;
+        case NK_STRUCT: v.u.st->rc++; break;
+        case NK_ENUM: v.u.en->rc++; break;
+        case NK_MAT: v.u.mat->rc++; break;
+        default: break;
+    }
+    return v;
+}
+
+static void nk_release(NkVal v) {
+    switch (v.tag) {
+        case NK_STR:
+            if (--v.u.s->rc == 0) free(v.u.s);
+            break;
+        case NK_LIST:
+            if (--v.u.list->rc == 0) {
+                for (size_t i = 0; i < v.u.list->len; i++) nk_release(v.u.list->items[i]);
+                free(v.u.list->items);
+                free(v.u.list);
+            }
+            break;
+        case NK_STRUCT:
+            if (--v.u.st->rc == 0) {
+                for (size_t i = 0; i < v.u.st->field_count; i++) nk_release(v.u.st->fields[i].val);
+                free(v.u.st->fields);
+                free(v.u.st);
+            }
+            break;
+        case NK_ENUM:
+            if (--v.u.en->rc == 0) {
+                for (size_t i = 0; i < v.u.en->argc; i++) nk_release(v.u.en->args[i]);
+                free(v.u.en->args);
+                free(v.u.en);
+            }
+            break;
+        case NK_MAT:
+            if (--v.u.mat->rc == 0) {
+                free(v.u.mat->data);
+                free(v.u.mat);
+            }
+            break;
+        default: break;
+    }
+}
+
+static inline NkVal nk_move(NkVal* slot) {
+    NkVal out = *slot;
+    slot->tag = NK_UNIT;
+    slot->u.i = 0;
+    return out;
+}
+
+static inline void nk_assign(NkVal* slot, NkVal rhs) {
+    nk_release(*slot);
+    *slot = rhs;
+}
+
+static inline void nk_assert(bool cond, const char* msg) {
+    if (!cond) {
+        fprintf(stderr, "Violación de contrato AOT: %s\n", msg);
+        exit(2);
+    }
+}
+
+static bool nk_val_eq(NkVal a, NkVal b) {
+    if (a.tag != b.tag) return false;
+    switch (a.tag) {
+        case NK_UNIT: return true;
+        case NK_INT: return a.u.i == b.u.i;
+        case NK_FLOAT: return a.u.f == b.u.f;
+        case NK_BOOL: return a.u.b == b.u.b;
+        case NK_STR:
+            return a.u.s->len == b.u.s->len && memcmp(a.u.s->data, b.u.s->data, a.u.s->len) == 0;
+        default: return false;
+    }
+}
+
+static NkVal nk_add(NkVal a, NkVal b) {
+    if (a.tag == NK_INT && b.tag == NK_INT) return nk_int(a.u.i + b.u.i);
+    if (a.tag == NK_FLOAT && b.tag == NK_FLOAT) return nk_float(a.u.f + b.u.f);
+    if (a.tag == NK_STR && b.tag == NK_STR) {
+        size_t len = a.u.s->len + b.u.s->len;
+        NkStr* s = (NkStr*)malloc(sizeof(NkStr) + len + 1);
+        if (!s) exit(3);
+        s->rc = 1;
+        s->len = len;
+        memcpy(s->data, a.u.s->data, a.u.s->len);
+        memcpy(s->data + a.u.s->len, b.u.s->data, b.u.s->len);
+        s->data[len] = '\0';
+        nk_release(a); nk_release(b);
+        NkVal v; v.tag = NK_STR; v.u.s = s;
+        return v;
+    }
+    fprintf(stderr, "Error de tipos en nk_add\n"); exit(3);
+}
+
+static inline NkVal nk_sub(NkVal a, NkVal b) {
+    return (a.tag == NK_FLOAT) ? nk_float(a.u.f - b.u.f) : nk_int(a.u.i - b.u.i);
+}
+static inline NkVal nk_mul(NkVal a, NkVal b) {
+    return (a.tag == NK_FLOAT) ? nk_float(a.u.f * b.u.f) : nk_int(a.u.i * b.u.i);
+}
+static inline NkVal nk_div(NkVal a, NkVal b) {
+    if (a.tag == NK_FLOAT) return nk_float(a.u.f / b.u.f);
+    if (b.u.i == 0) { fprintf(stderr, "División por cero\n"); exit(3); }
+    return nk_int(a.u.i / b.u.i);
+}
+static inline NkVal nk_mod(NkVal a, NkVal b) {
+    if (b.u.i == 0) { fprintf(stderr, "Módulo por cero\n"); exit(3); }
+    return nk_int(a.u.i % b.u.i);
+}
+static inline NkVal nk_cmp_gt(NkVal a, NkVal b) {
+    return nk_bool((a.tag == NK_FLOAT) ? (a.u.f > b.u.f) : (a.u.i > b.u.i));
+}
+static inline NkVal nk_cmp_lt(NkVal a, NkVal b) {
+    return nk_bool((a.tag == NK_FLOAT) ? (a.u.f < b.u.f) : (a.u.i < b.u.i));
+}
+static inline NkVal nk_cmp_ge(NkVal a, NkVal b) {
+    return nk_bool((a.tag == NK_FLOAT) ? (a.u.f >= b.u.f) : (a.u.i >= b.u.i));
+}
+static inline NkVal nk_cmp_le(NkVal a, NkVal b) {
+    return nk_bool((a.tag == NK_FLOAT) ? (a.u.f <= b.u.f) : (a.u.i <= b.u.i));
+}
+
+static NkVal nk_list_new(size_t count, const NkVal* elems) {
+    NkList* l = (NkList*)malloc(sizeof(NkList));
+    l->rc = 1;
+    l->len = count;
+    l->cap = count > 4 ? count : 4;
+    l->items = (NkVal*)malloc(sizeof(NkVal) * l->cap);
+    for (size_t i = 0; i < count; i++) l->items[i] = elems[i];
+    NkVal v; v.tag = NK_LIST; v.u.list = l;
+    return v;
+}
+
+static void nk_list_push(NkVal* target, NkVal elem) {
+    NkList* l = target->u.list;
+    if (l->rc > 1) {
+        size_t new_cap = (l->len + 1) * 2;
+        NkList* copy = (NkList*)malloc(sizeof(NkList));
+        copy->rc = 1;
+        copy->len = l->len;
+        copy->cap = new_cap;
+        copy->items = (NkVal*)malloc(sizeof(NkVal) * new_cap);
+        for (size_t i = 0; i < l->len; i++) copy->items[i] = nk_retain(l->items[i]);
+        l->rc--;
+        target->u.list = copy;
+        l = copy;
+    } else if (l->len == l->cap) {
+        l->cap = l->cap * 2 + 4;
+        l->items = (NkVal*)realloc(l->items, sizeof(NkVal) * l->cap);
+    }
+    l->items[l->len++] = elem;
+}
+
+static NkVal nk_list_index(NkVal base, NkVal idx) {
+    if (idx.u.i < 0 || (size_t)idx.u.i >= base.u.list->len) {
+        fprintf(stderr, "Índice de lista fuera de rango: %lld\n", (long long)idx.u.i);
+        exit(3);
+    }
+    NkVal item = nk_retain(base.u.list->items[idx.u.i]);
+    nk_release(base);
+    return item;
+}
+
+static NkVal nk_struct_new(const char* type_name, size_t count, const NkField* init) {
+    NkStruct* st = (NkStruct*)malloc(sizeof(NkStruct));
+    st->rc = 1;
+    st->type_name = type_name;
+    st->field_count = count;
+    st->fields = count > 0 ? (NkField*)malloc(sizeof(NkField) * count) : NULL;
+    for (size_t i = 0; i < count; i++) st->fields[i] = init[i];
+    NkVal v; v.tag = NK_STRUCT; v.u.st = st;
+    return v;
+}
+
+static NkVal nk_field_get(NkVal base, const char* field) {
+    if (strcmp(field, "length") == 0) {
+        if (base.tag == NK_STR) { size_t n = base.u.s->len; nk_release(base); return nk_int((int64_t)n); }
+        if (base.tag == NK_LIST) { size_t n = base.u.list->len; nk_release(base); return nk_int((int64_t)n); }
+        if (base.tag == NK_MAT) { size_t n = base.u.mat->rows * base.u.mat->cols; nk_release(base); return nk_int((int64_t)n); }
+    }
+    if (base.tag == NK_STRUCT) {
+        for (size_t i = 0; i < base.u.st->field_count; i++) {
+            if (strcmp(base.u.st->fields[i].name, field) == 0) {
+                NkVal res = nk_retain(base.u.st->fields[i].val);
+                nk_release(base);
+                return res;
+            }
+        }
+    }
+    fprintf(stderr, "Campo '%s' no encontrado\n", field);
+    exit(3);
+}
+
+static NkVal nk_enum_new(const char* enum_name, const char* variant, size_t argc, const NkVal* args) {
+    NkEnum* en = (NkEnum*)malloc(sizeof(NkEnum));
+    en->rc = 1;
+    en->enum_name = enum_name;
+    en->variant = variant;
+    en->argc = argc;
+    en->args = argc > 0 ? (NkVal*)malloc(sizeof(NkVal) * argc) : NULL;
+    for (size_t i = 0; i < argc; i++) en->args[i] = args[i];
+    NkVal v; v.tag = NK_ENUM; v.u.en = en;
+    return v;
+}
+
+/* ================= Kernels Matriciales 2D Contiguos + Perceus Zero-Copy + SIMD ================= */
+
+static NkMat* nk_mat_alloc(size_t r, size_t c) {
+    NkMat* m = (NkMat*)malloc(sizeof(NkMat));
+    m->rc = 1;
+    m->rows = r;
+    m->cols = c;
+    m->data = (double*)calloc(r * c, sizeof(double));
+    if (!m->data) { fprintf(stderr, "OOM NkMat\n"); exit(3); }
+    return m;
+}
+
+static NkMat* nk_mat_into_mut(NkMat* m) {
+    if (m->rc == 1) {
+        nk_in_place_reuses++;
+        return m;
+    }
+    NkMat* copy = nk_mat_alloc(m->rows, m->cols);
+    memcpy(copy->data, m->data, m->rows * m->cols * sizeof(double));
+    m->rc--;
+    return copy;
+}
+
+static NkVal nk_std_matrix_zeros(NkVal r, NkVal c) {
+    NkVal v; v.tag = NK_MAT; v.u.mat = nk_mat_alloc((size_t)r.u.i, (size_t)c.u.i); return v;
+}
+
+static NkVal nk_std_matrix_fill(NkVal r, NkVal c, NkVal val) {
+    NkMat* m = nk_mat_alloc((size_t)r.u.i, (size_t)c.u.i);
+    size_t total = m->rows * m->cols;
+    double x = val.u.f;
+    double* restrict dst = m->data;
+    for (size_t i = 0; i < total; i++) dst[i] = x;
+    NkVal v; v.tag = NK_MAT; v.u.mat = m; return v;
+}
+
+static NkVal nk_std_matrix_identity(NkVal n) {
+    size_t dim = (size_t)n.u.i;
+    NkMat* m = nk_mat_alloc(dim, dim);
+    for (size_t i = 0; i < dim; i++) m->data[i * dim + i] = 1.0;
+    NkVal v; v.tag = NK_MAT; v.u.mat = m; return v;
+}
+
+static NkVal nk_std_matrix_from_list(NkVal r, NkVal c, NkVal list) {
+    size_t rows = (size_t)r.u.i, cols = (size_t)c.u.i;
+    NkMat* m = nk_mat_alloc(rows, cols);
+    for (size_t i = 0; i < rows * cols; i++) {
+        NkVal it = list.u.list->items[i];
+        m->data[i] = (it.tag == NK_FLOAT) ? it.u.f : (double)it.u.i;
+    }
+    nk_release(list);
+    NkVal v; v.tag = NK_MAT; v.u.mat = m; return v;
+}
+
+static NkVal nk_std_matrix_rows(NkVal m) {
+    int64_t r = (int64_t)m.u.mat->rows; nk_release(m); return nk_int(r);
+}
+static NkVal nk_std_matrix_cols(NkVal m) {
+    int64_t c = (int64_t)m.u.mat->cols; nk_release(m); return nk_int(c);
+}
+static NkVal nk_std_matrix_get(NkVal m, NkVal r, NkVal c) {
+    double val = m.u.mat->data[(size_t)r.u.i * m.u.mat->cols + (size_t)c.u.i];
+    nk_release(m);
+    return nk_float(val);
+}
+static NkVal nk_std_matrix_set(NkVal m, NkVal r, NkVal c, NkVal val) {
+    NkMat* mut_m = nk_mat_into_mut(m.u.mat);
+    mut_m->data[(size_t)r.u.i * mut_m->cols + (size_t)c.u.i] = val.u.f;
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_m; return v;
+}
+static NkVal nk_std_matrix_scale(NkVal m, NkVal factor) {
+    NkMat* mut_m = nk_mat_into_mut(m.u.mat);
+    size_t total = mut_m->rows * mut_m->cols;
+    double f = factor.u.f;
+    double* restrict dst = mut_m->data;
+    for (size_t i = 0; i < total; i++) dst[i] *= f;
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_m; return v;
+}
+static NkVal nk_std_matrix_relu(NkVal m) {
+    NkMat* mut_m = nk_mat_into_mut(m.u.mat);
+    size_t total = mut_m->rows * mut_m->cols;
+    double* restrict dst = mut_m->data;
+    for (size_t i = 0; i < total; i++) dst[i] = dst[i] < 0.0 ? 0.0 : dst[i];
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_m; return v;
+}
+static NkVal nk_std_matrix_add(NkVal a, NkVal b) {
+    NkMat* mut_a = nk_mat_into_mut(a.u.mat);
+    size_t total = mut_a->rows * mut_a->cols;
+    double* restrict dst = mut_a->data;
+    const double* restrict src = b.u.mat->data;
+    for (size_t i = 0; i < total; i++) dst[i] += src[i];
+    nk_release(b);
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_a; return v;
+}
+static NkVal nk_std_matrix_sub(NkVal a, NkVal b) {
+    NkMat* mut_a = nk_mat_into_mut(a.u.mat);
+    size_t total = mut_a->rows * mut_a->cols;
+    double* restrict dst = mut_a->data;
+    const double* restrict src = b.u.mat->data;
+    for (size_t i = 0; i < total; i++) dst[i] -= src[i];
+    nk_release(b);
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_a; return v;
+}
+static NkVal nk_std_matrix_hadamard(NkVal a, NkVal b) {
+    NkMat* mut_a = nk_mat_into_mut(a.u.mat);
+    size_t total = mut_a->rows * mut_a->cols;
+    double* restrict dst = mut_a->data;
+    const double* restrict src = b.u.mat->data;
+    for (size_t i = 0; i < total; i++) dst[i] *= src[i];
+    nk_release(b);
+    NkVal v; v.tag = NK_MAT; v.u.mat = mut_a; return v;
+}
+static NkVal nk_std_matrix_matmul(NkVal va, NkVal vb) {
+    size_t M = va.u.mat->rows, K = va.u.mat->cols, N = vb.u.mat->cols;
+    NkMat* out = nk_mat_alloc(M, N);
+    const double* restrict A = va.u.mat->data;
+    const double* restrict B = vb.u.mat->data;
+    double* restrict C = out->data;
+    const size_t T = 32;
+    for (size_t ii = 0; ii < M; ii += T) {
+        size_t i_end = (ii + T < M) ? (ii + T) : M;
+        for (size_t kk = 0; kk < K; kk += T) {
+            size_t k_end = (kk + T < K) ? (kk + T) : K;
+            for (size_t jj = 0; jj < N; jj += T) {
+                size_t j_end = (jj + T < N) ? (jj + T) : N;
+                for (size_t i = ii; i < i_end; i++) {
+                    double* restrict c_row = C + i * N;
+                    for (size_t k = kk; k < k_end; k++) {
+                        double a_ik = A[i * K + k];
+                        const double* restrict b_row = B + k * N;
+                        for (size_t j = jj; j < j_end; j++) {
+                            c_row[j] += a_ik * b_row[j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    nk_release(va); nk_release(vb);
+    NkVal v; v.tag = NK_MAT; v.u.mat = out; return v;
+}
+static NkVal nk_std_matrix_transpose(NkVal m) {
+    size_t R = m.u.mat->rows, C = m.u.mat->cols;
+    NkMat* out = nk_mat_alloc(C, R);
+    for (size_t r = 0; r < R; r++) {
+        for (size_t c = 0; c < C; c++) out->data[c * R + r] = m.u.mat->data[r * C + c];
+    }
+    nk_release(m);
+    NkVal v; v.tag = NK_MAT; v.u.mat = out; return v;
+}
+static NkVal nk_std_matrix_sum(NkVal m) {
+    size_t total = m.u.mat->rows * m.u.mat->cols;
+    const double* restrict p = m.u.mat->data;
+    double acc0 = 0.0, acc1 = 0.0, acc2 = 0.0, acc3 = 0.0;
+    size_t i = 0;
+    for (; i + 3 < total; i += 4) {
+        acc0 += p[i]; acc1 += p[i+1]; acc2 += p[i+2]; acc3 += p[i+3];
+    }
+    double sum = (acc0 + acc1) + (acc2 + acc3);
+    for (; i < total; i++) sum += p[i];
+    nk_release(m);
+    return nk_float(sum);
+}
+static NkVal nk_std_matrix_dot(NkVal a, NkVal b) {
+    size_t total = a.u.mat->rows * a.u.mat->cols;
+    const double* restrict pa = a.u.mat->data;
+    const double* restrict pb = b.u.mat->data;
+    double acc0 = 0.0, acc1 = 0.0, acc2 = 0.0, acc3 = 0.0;
+    size_t i = 0;
+    for (; i + 3 < total; i += 4) {
+        acc0 += pa[i] * pb[i]; acc1 += pa[i+1] * pb[i+1];
+        acc2 += pa[i+2] * pb[i+2]; acc3 += pa[i+3] * pb[i+3];
+    }
+    double dot = (acc0 + acc1) + (acc2 + acc3);
+    for (; i < total; i++) dot += pa[i] * pb[i];
+    nk_release(a); nk_release(b);
+    return nk_float(dot);
+}
+
+/* ================= Primitivas Base y Conversión ================= */
+
+static NkVal nk_std_to_string(NkVal v) {
+    char buf[64];
+    switch (v.tag) {
+        case NK_INT: snprintf(buf, sizeof(buf), "%lld", (long long)v.u.i); return nk_str_lit(buf);
+        case NK_FLOAT:
+            if (floor(v.u.f) == v.u.f && fabs(v.u.f) < 1e15) {
+                snprintf(buf, sizeof(buf), "%.0f", v.u.f);
+            } else {
+                snprintf(buf, sizeof(buf), "%.15g", v.u.f);
+            }
+            return nk_str_lit(buf);
+        case NK_BOOL: return nk_str_lit(v.u.b ? "true" : "false");
+        case NK_STR: return v;
+        case NK_UNIT: return nk_str_lit("()");
+        default: nk_release(v); return nk_str_lit("<obj>");
+    }
+}
+
+static NkVal nk_std_to_int(NkVal v) {
+    if (v.tag == NK_INT) return v;
+    if (v.tag == NK_FLOAT) return nk_int((int64_t)v.u.f);
+    if (v.tag == NK_BOOL) return nk_int(v.u.b ? 1 : 0);
+    if (v.tag == NK_STR) { int64_t n = strtoll(v.u.s->data, NULL, 10); nk_release(v); return nk_int(n); }
+    return nk_int(0);
+}
+
+static NkVal nk_std_to_float(NkVal v) {
+    if (v.tag == NK_FLOAT) return v;
+    if (v.tag == NK_INT) return nk_float((double)v.u.i);
+    if (v.tag == NK_STR) { double n = strtod(v.u.s->data, NULL); nk_release(v); return nk_float(n); }
+    return nk_float(0.0);
+}
+
+static NkVal nk_std_str_starts_with(NkVal s, NkVal pfx) {
+    bool ok = s.u.s->len >= pfx.u.s->len && memcmp(s.u.s->data, pfx.u.s->data, pfx.u.s->len) == 0;
+    nk_release(s); nk_release(pfx);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_str_slice(NkVal s, NkVal start, NkVal end) {
+    size_t len = s.u.s->len;
+    size_t st = start.u.i < 0 ? 0 : ((size_t)start.u.i > len ? len : (size_t)start.u.i);
+    size_t en = end.u.i < 0 ? 0 : ((size_t)end.u.i > len ? len : (size_t)end.u.i);
+    if (en < st) en = st;
+    NkVal out = nk_str_from_n(s.u.s->data + st, en - st);
+    nk_release(s);
+    return out;
+}
+
+static void nk_print_val(NkVal v, bool newline) {
+    switch (v.tag) {
+        case NK_INT: printf("%lld", (long long)v.u.i); break;
+        case NK_FLOAT: printf("%.15g", v.u.f); break;
+        case NK_BOOL: printf("%s", v.u.b ? "true" : "false"); break;
+        case NK_STR: printf("%s", v.u.s->data); break;
+        case NK_UNIT: break;
+        default: printf("<object>"); break;
+    }
+    if (newline && v.tag != NK_UNIT) printf("\n");
+}
+
+static NkVal nk_std_print(NkVal v) {
+    nk_print_val(v, true);
+    if (v.tag == NK_UNIT) printf("()\n");
+    nk_release(v);
+    return nk_unit();
+}
+"#;

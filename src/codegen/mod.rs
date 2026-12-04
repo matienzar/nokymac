@@ -1,0 +1,105 @@
+//! Backend de compilación nativa Ahead-of-Time (**AOT**) desde `Nokyma IR` + Perceus.
+//!
+//! Genera ISO C11 determinista (`--emit-c`) y compila ejecutables ELF/Mach-O nativos (`--native`)
+//! invocando el compilador del sistema (`cc`/`gcc`) con `-O3 -march=native` para activar SIMD/FMA
+//! sin introducir dependencias pesadas (LLVM/Cranelift) en `Cargo.toml`.
+
+pub mod c_emit;
+pub mod c_runtime;
+
+use crate::ir::IrModule;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub use c_emit::emit_c11_program;
+
+#[derive(Debug, Clone)]
+pub struct NativeBuildReport {
+    pub output_path: PathBuf,
+    pub compiler_used: String,
+    pub c_bytes: usize,
+}
+
+/// Emite C11 desde `module` y compila un binario nativo optimizado con `-O3 -march=native`.
+pub fn compile_native_binary(
+    module: &IrModule,
+    output_bin: &Path,
+    emit_c_path: Option<&Path>,
+) -> Result<NativeBuildReport, String> {
+    let c_source = emit_c11_program(module)?;
+    let c_bytes = c_source.len();
+
+    let temp_c = match emit_c_path {
+        Some(p) => {
+            if let Some(parent) = p.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = fs::create_dir_all(parent);
+                }
+            }
+            fs::write(p, c_source.as_bytes())
+                .map_err(|e| format!("Error escribiendo archivo C '{}': {}", p.display(), e))?;
+            p.to_path_buf()
+        }
+        None => {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let p = std::env::temp_dir().join(format!(
+                "nokymac_aot_{}_{}.c",
+                std::process::id(),
+                nanos
+            ));
+            fs::write(&p, c_source.as_bytes())
+                .map_err(|e| format!("Error creando temporal C '{}': {}", p.display(), e))?;
+            p
+        }
+    };
+
+    if let Some(parent) = output_bin.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
+    }
+
+    let compiler = std::env::var("CC").unwrap_or_else(|_| "gcc".into());
+    let status = Command::new(&compiler)
+        .arg("-std=c11")
+        .arg("-O3")
+        .arg("-march=native")
+        .arg("-fno-math-errno")
+        .arg(&temp_c)
+        .arg("-o")
+        .arg(output_bin)
+        .arg("-lm")
+        .output();
+
+    if emit_c_path.is_none() {
+        let _ = fs::remove_file(&temp_c);
+    }
+
+    let out = status.map_err(|e| {
+        format!(
+            "No se pudo invocar el compilador nativo '{}' para AOT: {}",
+            compiler, e
+        )
+    })?;
+
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "Fallo en compilación nativa '{}' (código {:?}):\n{}",
+            compiler,
+            out.status.code(),
+            stderr
+        ));
+    }
+
+    Ok(NativeBuildReport {
+        output_path: output_bin.to_path_buf(),
+        compiler_used: compiler,
+        c_bytes,
+    })
+}

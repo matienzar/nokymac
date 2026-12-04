@@ -75,6 +75,7 @@
 //! assert!(manifest.capabilities_required.is_empty());
 //! ```
 
+pub mod codegen;
 pub mod diagnostics;
 pub mod docgen;
 pub mod mcp;

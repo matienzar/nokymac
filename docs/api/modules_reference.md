@@ -16,6 +16,27 @@
 
 ## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo
 
+### `demo/aot_benchmarks/fib_collatz.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/aot_benchmarks/fib_collatz.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Benchmark algorítmico recursivo + iterativo con contratos verificados en compilación nativa AOT.
+fn fib(n: Int) -> Int
+fn collatz_acumulado(limite: Int) -> Int
+  requires limite > 0
+fn main() -> Int
+```
+
+### `demo/aot_benchmarks/matmul_simd.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/aot_benchmarks/matmul_simd.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Benchmark de álgebra matricial densa 256x256 con reutilización Perceus in-place y matmul SIMD por bloques.
+fn main() -> Float
+```
+
 ### `demo/concurrent_pipeline.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
 
 ```nokyma

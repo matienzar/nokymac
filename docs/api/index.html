@@ -139,7 +139,7 @@
 <main class="container">
   <div class="stats">
     <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST + Schemas</div></div>
-    <div class="stat-card"><div class="stat-num">19</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
+    <div class="stat-card"><div class="stat-num">21</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
     <div class="stat-card"><div class="stat-num">138</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
     <div class="stat-card"><div class="stat-num">SFT / RAG</div><div class="stat-label">llms-full.txt &amp; JSONL Ready</div></div>
   </div>
@@ -167,6 +167,27 @@
     <span class="badge badge-method">DELETE</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
   </div>
   <h2 id="modules">2. Manifiestos de Módulos, Documentación <code>///</code> y Contratos Liskov</h2>
+  <div class="card filterable">
+    <h3><code>demo/aot_benchmarks/fib_collatz.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/aot_benchmarks/fib_collatz.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Benchmark algorítmico recursivo + iterativo con contratos verificados en compilación nativa AOT.
+fn fib(n: Int) -&gt; Int
+fn collatz_acumulado(limite: Int) -&gt; Int
+  requires limite &gt; 0
+fn main() -&gt; Int
+</pre>
+  </div>
+  <div class="card filterable">
+    <h3><code>demo/aot_benchmarks/matmul_simd.nk</code></h3>
+    <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
+    <pre># Nokyma AI Contract Header: demo/aot_benchmarks/matmul_simd.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Benchmark de álgebra matricial densa 256x256 con reutilización Perceus in-place y matmul SIMD por bloques.
+fn main() -&gt; Float
+</pre>
+  </div>
   <div class="card filterable">
     <h3><code>demo/concurrent_pipeline.nk</code></h3>
     <div><span class="badge badge-pure">PURE_COMPUTATION</span></div>
