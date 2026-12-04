@@ -1,0 +1,9 @@
+[package]
+name = "nokyma-sec"
+version = "0.1.0"
+edition = "2024"
+description = "Capacidades Zero-Trust (FsCap, NetCap, EnvCap, ConfigCap) y criptografía pura sin dependencias externas para Nokyma."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+nokyma-json = { path = "../nokyma-json" }

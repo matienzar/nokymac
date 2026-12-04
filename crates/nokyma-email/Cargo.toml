@@ -1,0 +1,9 @@
+[package]
+name = "nokyma-email"
+version = "0.1.0"
+edition = "2024"
+description = "Pasarela de correo anti-exfiltración con lista blanca de dominios destinatarios y bloqueo CRLF."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+nokyma-sec = { path = "../nokyma-sec" }

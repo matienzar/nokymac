@@ -1,54 +1,39 @@
+pub use nokyma_tensor::{ComputeBackend, MatrixData, TensorNd};
+
 use super::caps::NativeHandle;
 use crate::runtime::vm::{MemoryStats, Value, VmLimits};
 use std::sync::Arc;
 
-/// Matriz 2D densa en orden fila-mayor (`row-major`) sobre memoria contigua `Arc<Vec<f64>>`.
-/// Diseñada para localidad de caché CPU y reutilización in-place cero-copia con Perceus (`MoveVar`).
-#[derive(Clone)]
-pub struct MatrixData {
-    pub rows: usize,
-    pub cols: usize,
-    pub data: Arc<Vec<f64>>,
+fn checked_dims(rows: i64, cols: i64, limits: &VmLimits) -> Result<(usize, usize, usize), String> {
+    if rows <= 0 || cols <= 0 {
+        return Err(format!(
+            "Dimensiones de Matrix inválidas: {}x{} (deben ser > 0)",
+            rows, cols
+        ));
+    }
+    let r = rows as usize;
+    let c = cols as usize;
+    let total = r
+        .checked_mul(c)
+        .ok_or_else(|| "Overflow al calcular tamaño de Matrix".to_string())?;
+    limits.check_alloc(total, "Matrix")?;
+    Ok((r, c, total))
 }
 
-impl MatrixData {
-    pub fn checked_dims(rows: i64, cols: i64, limits: &VmLimits) -> Result<(usize, usize, usize), String> {
-        if rows <= 0 || cols <= 0 {
-            return Err(format!(
-                "Dimensiones de Matrix inválidas: {}x{} (deben ser > 0)",
-                rows, cols
-            ));
-        }
-        let r = rows as usize;
-        let c = cols as usize;
-        let total = r
-            .checked_mul(c)
-            .ok_or_else(|| "Overflow al calcular tamaño de Matrix".to_string())?;
-        limits.check_alloc(total, "Matrix")?;
-        Ok((r, c, total))
+fn into_mut_buffer_tracked(mat: MatrixData, stats: &mut MemoryStats) -> (usize, usize, Vec<f64>) {
+    let (rows, cols, buf, reused) = mat.into_mut_buffer();
+    if reused {
+        stats.in_place_reuses += 1;
     }
+    (rows, cols, buf)
+}
 
-    /// Extrae el buffer mutable in-place si la referencia es única (Perceus `Move`),
-    /// o clona en Copy-on-Write si existen lectores concurrentes/posteriores (`Dup`).
-    fn into_mut_buffer(self, stats: &mut MemoryStats) -> (usize, usize, Vec<f64>) {
-        let rows = self.rows;
-        let cols = self.cols;
-        match Arc::try_unwrap(self.data) {
-            Ok(vec) => {
-                stats.in_place_reuses += 1;
-                (rows, cols, vec)
-            }
-            Err(shared) => (rows, cols, (*shared).clone()),
-        }
-    }
-
-    fn into_value(rows: usize, cols: usize, buf: Vec<f64>) -> Value {
-        Value::Handle(NativeHandle::Matrix(MatrixData {
-            rows,
-            cols,
-            data: Arc::new(buf),
-        }))
-    }
+fn into_value(rows: usize, cols: usize, buf: Vec<f64>) -> Value {
+    Value::Handle(NativeHandle::Matrix(MatrixData {
+        rows,
+        cols,
+        data: Arc::new(buf),
+    }))
 }
 
 fn take_matrix(val: Value, fn_name: &str) -> Result<MatrixData, String> {
@@ -73,33 +58,26 @@ pub fn try_call_tensor(
 ) -> Option<Result<Value, String>> {
     match func_name {
         "matrix_zeros" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Int(r)), Some(Value::Int(c))) => {
-                MatrixData::checked_dims(*r, *c, limits)
-                    .map(|(rows, cols, total)| MatrixData::into_value(rows, cols, vec![0.0; total]))
-            }
+            (Some(Value::Int(r)), Some(Value::Int(c))) => checked_dims(*r, *c, limits)
+                .map(|(rows, cols, _)| Value::Handle(NativeHandle::Matrix(MatrixData::zeros(rows, cols)))),
             _ => Err("matrix_zeros espera (Int, Int)".into()),
         }),
         "matrix_fill" => Some(match (args.first(), args.get(1), args.get(2)) {
             (Some(Value::Int(r)), Some(Value::Int(c)), Some(Value::Float(v))) => {
-                let val = *v;
-                MatrixData::checked_dims(*r, *c, limits)
-                    .map(|(rows, cols, total)| MatrixData::into_value(rows, cols, vec![val; total]))
+                checked_dims(*r, *c, limits).map(|(rows, cols, _)| {
+                    Value::Handle(NativeHandle::Matrix(MatrixData::fill(rows, cols, *v)))
+                })
             }
             _ => Err("matrix_fill espera (Int, Int, Float)".into()),
         }),
         "matrix_identity" => Some(match args.first() {
-            Some(Value::Int(n)) => MatrixData::checked_dims(*n, *n, limits).map(|(dim, _, total)| {
-                let mut buf = vec![0.0; total];
-                for i in 0..dim {
-                    buf[i * dim + i] = 1.0;
-                }
-                MatrixData::into_value(dim, dim, buf)
-            }),
+            Some(Value::Int(n)) => checked_dims(*n, *n, limits)
+                .map(|(dim, _, _)| Value::Handle(NativeHandle::Matrix(MatrixData::identity(dim)))),
             _ => Err("matrix_identity espera (Int)".into()),
         }),
         "matrix_from_list" => Some(match (args.first(), args.get(1), args.get(2)) {
             (Some(Value::Int(r)), Some(Value::Int(c)), Some(Value::List(items))) => {
-                match MatrixData::checked_dims(*r, *c, limits) {
+                match checked_dims(*r, *c, limits) {
                     Ok((rows, cols, total)) => {
                         if items.len() != total {
                             return Some(Err(format!(
@@ -122,7 +100,8 @@ pub fn try_call_tensor(
                                 }
                             }
                         }
-                        Ok(MatrixData::into_value(rows, cols, buf))
+                        MatrixData::from_vec(rows, cols, buf)
+                            .map(|m| Value::Handle(NativeHandle::Matrix(m)))
                     }
                     Err(e) => Err(e),
                 }
@@ -134,8 +113,7 @@ pub fn try_call_tensor(
                 if let Err(e) = limits.check_alloc(m.data.len(), "List") {
                     return Some(Err(e));
                 }
-                let list = m.data.iter().map(|&x| Value::Float(x)).collect();
-                Ok(Value::List(list))
+                Ok(Value::List(m.data.iter().map(|&x| Value::Float(x)).collect()))
             }
             Err(e) => Err(e),
         }),
@@ -145,20 +123,26 @@ pub fn try_call_tensor(
         "matrix_cols" => Some(
             borrow_matrix(args.first(), "matrix_cols").map(|m| Value::Int(m.cols as i64)),
         ),
-        "matrix_get" => Some(match (borrow_matrix(args.first(), "matrix_get"), args.get(1), args.get(2)) {
-            (Ok(m), Some(Value::Int(r)), Some(Value::Int(c))) => {
-                if *r < 0 || *c < 0 || (*r as usize) >= m.rows || (*c as usize) >= m.cols {
-                    Err(format!(
-                        "matrix_get: índice ({}, {}) fuera de rango para Matrix {}x{}",
-                        r, c, m.rows, m.cols
-                    ))
-                } else {
-                    Ok(Value::Float(m.data[(*r as usize) * m.cols + (*c as usize)]))
+        "matrix_get" => Some(
+            match (
+                borrow_matrix(args.first(), "matrix_get"),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Ok(m), Some(Value::Int(r)), Some(Value::Int(c))) => {
+                    if *r < 0 || *c < 0 || (*r as usize) >= m.rows || (*c as usize) >= m.cols {
+                        Err(format!(
+                            "matrix_get: índice ({}, {}) fuera de rango para Matrix {}x{}",
+                            r, c, m.rows, m.cols
+                        ))
+                    } else {
+                        Ok(Value::Float(m.data[(*r as usize) * m.cols + (*c as usize)]))
+                    }
                 }
-            }
-            (Err(e), _, _) => Err(e),
-            _ => Err("matrix_get espera (Matrix, Int, Int)".into()),
-        }),
+                (Err(e), _, _) => Err(e),
+                _ => Err("matrix_get espera (Matrix, Int, Int)".into()),
+            },
+        ),
         "matrix_set" => Some({
             if args.len() != 4 {
                 return Some(Err("matrix_set espera (Matrix, Int, Int, Float)".into()));
@@ -185,9 +169,9 @@ pub fn try_call_tensor(
                     row, col, mat.rows, mat.cols
                 )));
             }
-            let (rows, cols, mut buf) = mat.into_mut_buffer(stats);
+            let (rows, cols, mut buf) = into_mut_buffer_tracked(mat, stats);
             buf[(row as usize) * cols + (col as usize)] = val;
-            Ok(MatrixData::into_value(rows, cols, buf))
+            Ok(into_value(rows, cols, buf))
         }),
         "matrix_scale" => Some({
             if args.len() != 2 {
@@ -201,11 +185,11 @@ pub fn try_call_tensor(
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            let (rows, cols, mut buf) = mat.into_mut_buffer(stats);
+            let (rows, cols, mut buf) = into_mut_buffer_tracked(mat, stats);
             for x in &mut buf {
                 *x *= factor;
             }
-            Ok(MatrixData::into_value(rows, cols, buf))
+            Ok(into_value(rows, cols, buf))
         }),
         "matrix_relu" => Some({
             if args.len() != 1 {
@@ -215,13 +199,13 @@ pub fn try_call_tensor(
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            let (rows, cols, mut buf) = mat.into_mut_buffer(stats);
+            let (rows, cols, mut buf) = into_mut_buffer_tracked(mat, stats);
             for x in &mut buf {
                 if *x < 0.0 {
                     *x = 0.0;
                 }
             }
-            Ok(MatrixData::into_value(rows, cols, buf))
+            Ok(into_value(rows, cols, buf))
         }),
         "matrix_add" | "matrix_sub" | "matrix_hadamard" => Some({
             if args.len() != 2 {
@@ -242,7 +226,7 @@ pub fn try_call_tensor(
                 )));
             }
             let rhs_slice = rhs.data.as_slice();
-            let (rows, cols, mut buf) = lhs.into_mut_buffer(stats);
+            let (rows, cols, mut buf) = into_mut_buffer_tracked(lhs, stats);
             match func_name {
                 "matrix_add" => {
                     for (a, &b) in buf.iter_mut().zip(rhs_slice.iter()) {
@@ -260,7 +244,7 @@ pub fn try_call_tensor(
                     }
                 }
             }
-            Ok(MatrixData::into_value(rows, cols, buf))
+            Ok(into_value(rows, cols, buf))
         }),
         "matrix_matmul" => Some({
             let a = match borrow_matrix(args.first(), "matrix_matmul") {
@@ -271,56 +255,22 @@ pub fn try_call_tensor(
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            if a.cols != b.rows {
-                return Some(Err(format!(
-                    "matrix_matmul: dimensiones incompatibles ({}x{} * {}x{})",
-                    a.rows, a.cols, b.rows, b.cols
-                )));
-            }
-            let m = a.rows;
-            let k_dim = a.cols;
-            let n = b.cols;
-            let total = match m.checked_mul(n) {
+            let total = match a.rows.checked_mul(b.cols) {
                 Some(t) => t,
                 None => return Some(Err("Overflow en matrix_matmul".into())),
             };
             if let Err(e) = limits.check_alloc(total, "Matrix") {
                 return Some(Err(e));
             }
-            let mut out = vec![0.0; total];
-            let a_slice = a.data.as_slice();
-            let b_slice = b.data.as_slice();
-
-            // Orden de bucle i-k-j para recorrido secuencial contiguo en L1/L2 cache
-            for i in 0..m {
-                let a_row = i * k_dim;
-                let out_row = i * n;
-                for k in 0..k_dim {
-                    let a_ik = a_slice[a_row + k];
-                    let b_row = k * n;
-                    for j in 0..n {
-                        out[out_row + j] += a_ik * b_slice[b_row + j];
-                    }
-                }
-            }
-            Ok(MatrixData::into_value(m, n, out))
+            a.matmul(b)
+                .map(|res| Value::Handle(NativeHandle::Matrix(res)))
         }),
-        "matrix_transpose" => Some({
-            let m = match borrow_matrix(args.first(), "matrix_transpose") {
-                Ok(mat) => mat,
-                Err(e) => return Some(Err(e)),
-            };
-            let mut out = vec![0.0; m.rows * m.cols];
-            for r in 0..m.rows {
-                for c in 0..m.cols {
-                    out[c * m.rows + r] = m.data[r * m.cols + c];
-                }
-            }
-            Ok(MatrixData::into_value(m.cols, m.rows, out))
-        }),
+        "matrix_transpose" => Some(
+            borrow_matrix(args.first(), "matrix_transpose")
+                .map(|m| Value::Handle(NativeHandle::Matrix(m.transpose()))),
+        ),
         "matrix_sum" => Some(
-            borrow_matrix(args.first(), "matrix_sum")
-                .map(|m| Value::Float(m.data.iter().sum::<f64>())),
+            borrow_matrix(args.first(), "matrix_sum").map(|m| Value::Float(m.sum())),
         ),
         "matrix_dot" => Some({
             let a = match borrow_matrix(args.first(), "matrix_dot") {
@@ -331,19 +281,7 @@ pub fn try_call_tensor(
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            if a.rows != b.rows || a.cols != b.cols {
-                return Some(Err(format!(
-                    "matrix_dot: dimensiones incompatibles ({}x{} vs {}x{})",
-                    a.rows, a.cols, b.rows, b.cols
-                )));
-            }
-            let dot: f64 = a
-                .data
-                .iter()
-                .zip(b.data.iter())
-                .map(|(&x, &y)| x * y)
-                .sum();
-            Ok(Value::Float(dot))
+            a.dot(b).map(Value::Float)
         }),
         _ => None,
     }

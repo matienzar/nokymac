@@ -1,3 +1,19 @@
+[workspace]
+members = [
+    ".",
+    "crates/nokyma-json",
+    "crates/nokyma-sec",
+    "crates/nokyma-tensor",
+    "crates/nokyma-postgres",
+    "crates/nokyma-mongodb",
+    "crates/nokyma-http",
+    "crates/nokyma-queue",
+    "crates/nokyma-sftp",
+    "crates/nokyma-email",
+    "crates/nokyma-kv",
+]
+resolver = "2"
+
 [package]
 name = "nokymac"
 version = "0.1.0"
@@ -6,3 +22,13 @@ edition = "2024"
 [dependencies]
 logos = "0.14"
 serde = { version = "1.0", features = ["derive"] }
+nokyma-json = { path = "crates/nokyma-json" }
+nokyma-sec = { path = "crates/nokyma-sec" }
+nokyma-tensor = { path = "crates/nokyma-tensor" }
+nokyma-postgres = { path = "crates/nokyma-postgres" }
+nokyma-mongodb = { path = "crates/nokyma-mongodb" }
+nokyma-http = { path = "crates/nokyma-http" }
+nokyma-queue = { path = "crates/nokyma-queue" }
+nokyma-sftp = { path = "crates/nokyma-sftp" }
+nokyma-email = { path = "crates/nokyma-email" }
+nokyma-kv = { path = "crates/nokyma-kv" }

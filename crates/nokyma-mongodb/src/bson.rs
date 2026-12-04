@@ -1,9 +1,7 @@
-use crate::stdlib::crypto::bytes_to_hex;
-use crate::stdlib::json::JsonVal;
+use nokyma_json::JsonVal;
+use nokyma_sec::bytes_to_hex;
 use std::collections::BTreeMap;
 
-/// Valor BSON preservando orden explícito en documentos de comando (`Doc(Vec<(String, BsonVal)>)`),
-/// requisito del protocolo MongoDB `OP_MSG` donde la primera clave debe ser el comando.
 #[derive(Debug, Clone)]
 pub enum BsonVal {
     Double(f64),
@@ -183,7 +181,6 @@ fn decode_element_value(tag: u8, slice: &[u8]) -> Result<(JsonVal, usize), Strin
             Ok((JsonVal::Arr(arr), used))
         }
         0x07 => {
-            // ObjectId (12 bytes)
             if slice.len() < 12 {
                 return Err("BSON ObjectId truncado".into());
             }
@@ -196,7 +193,6 @@ fn decode_element_value(tag: u8, slice: &[u8]) -> Result<(JsonVal, usize), Strin
             Ok((JsonVal::Bool(slice[0] != 0), 1))
         }
         0x09 | 0x11 | 0x12 => {
-            // DateTime UTC / Timestamp / Int64 (8 bytes)
             if slice.len() < 8 {
                 return Err("BSON Int64/Timestamp truncado".into());
             }

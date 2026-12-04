@@ -1,0 +1,8 @@
+[package]
+name = "nokyma-json"
+version = "0.1.0"
+edition = "2024"
+description = "Parser y serializador JSON RFC 8259 canónico determinista sin dependencias para el ecosistema Nokyma."
+license = "MIT OR Apache-2.0"
+
+[dependencies]

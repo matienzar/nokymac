@@ -1,4 +1,4 @@
-use crate::stdlib::crypto::{hmac_sha256_bytes, sha256_bytes};
+use nokyma_sec::{hmac_sha256_bytes, sha256_bytes};
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -102,7 +102,6 @@ impl ScramClient {
         )
     }
 
-    /// Procesa `server-first-message` y devuelve `(client_final_message, expected_server_sig_b64)`.
     pub fn process_server_first(
         &self,
         password: &str,
@@ -135,7 +134,6 @@ impl ScramClient {
         let stored_key = sha256_bytes(&client_key);
         let server_key = hmac_sha256_bytes(&salted_pw, b"Server Key");
 
-        // gs2-header "n,," en Base64 es "biws"
         let client_final_without_proof = format!("c=biws,r={}", r_val);
         let auth_msg = format!(
             "{},{},{}",

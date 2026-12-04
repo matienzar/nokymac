@@ -1,48 +1,9 @@
-pub mod scram;
-pub mod wire;
+pub use nokyma_postgres::{scram, wire, PgCapData, PgTxHandle, PgTxInner};
 
 use super::caps::{NativeHandle, NetCapData};
 use super::json::JsonVal;
 use crate::runtime::vm::Value;
-use std::sync::{Arc, Mutex};
-use wire::PgConn;
-
-/// Capacidad de conexión a PostgreSQL confinada por `NetCap`.
-#[derive(Clone)]
-pub struct PgCapData {
-    pub endpoint: String,
-    pub user: String,
-    pub password: String,
-    pub database: String,
-}
-
-impl PgCapData {
-    fn open_conn(&self) -> Result<PgConn, String> {
-        PgConn::connect(&self.endpoint, &self.user, &self.password, &self.database)
-    }
-}
-
-/// Transacción relacional lineal (`unique PgTx`) sobre PostgreSQL real.
-/// Si Perceus ejecuta `PERCEUS_DROP` sobre esta variable (por ejemplo en un `return` temprano)
-/// antes de llamar a `pg_commit(tx)`, el `Drop` envía `ROLLBACK` automáticamente al servidor SQL.
-pub struct PgTxInner {
-    pub conn: Option<PgConn>,
-    pub finalized: bool,
-}
-
-impl Drop for PgTxInner {
-    fn drop(&mut self) {
-        if !self.finalized {
-            self.finalized = true;
-            if let Some(mut conn) = self.conn.take() {
-                let _ = conn.simple_exec("ROLLBACK");
-            }
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct PgTxHandle(pub Arc<Mutex<PgTxInner>>);
+use std::sync::Arc;
 
 fn borrow_net<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a NetCapData, String> {
     match val {
@@ -106,17 +67,13 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                             endpoint
                         )));
                     }
-                    let cap = PgCapData {
-                        endpoint: endpoint.clone(),
-                        user: user.clone(),
-                        password: password.clone(),
-                        database: database.clone(),
-                    };
-                    // Validar conectividad y credenciales inmediatamente
-                    if let Err(e) = cap.open_conn() {
-                        return Some(Err(e));
-                    }
-                    Ok(Value::Handle(NativeHandle::PgCap(Arc::new(cap))))
+                    PgCapData::connect_pooled(
+                        endpoint.clone(),
+                        user.clone(),
+                        password.clone(),
+                        database.clone(),
+                    )
+                    .map(|cap| Value::Handle(NativeHandle::PgCap(Arc::new(cap))))
                 }
                 _ => Err("pg_connect espera (NetCap, String, String, String, String)".into()),
             }
@@ -134,16 +91,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let mut conn = match pg.open_conn() {
-                Ok(c) => c,
-                Err(e) => return Some(Err(e)),
-            };
-            let res = if params.is_empty() {
-                conn.simple_exec(sql)
-            } else {
-                conn.query_params(sql, &params).map(|(n, _)| n)
-            };
-            res.map(|n| Value::Int(n as i64))
+            pg.exec_pooled(sql, &params).map(|n| Value::Int(n as i64))
         }),
         "pg_query_json" => Some({
             let pg = match borrow_pg(args.first(), "pg_query_json") {
@@ -158,12 +106,8 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let mut conn = match pg.open_conn() {
-                Ok(c) => c,
-                Err(e) => return Some(Err(e)),
-            };
-            conn.query_params(sql, &params)
-                .map(|(_, rows)| Value::String(JsonVal::Arr(rows).to_canonical_string()))
+            pg.query_rows_pooled(sql, &params)
+                .map(|rows| Value::String(JsonVal::Arr(rows).to_canonical_string()))
         }),
         "pg_query_doc" => Some({
             let pg = match borrow_pg(args.first(), "pg_query_doc") {
@@ -178,32 +122,16 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let mut conn = match pg.open_conn() {
-                Ok(c) => c,
-                Err(e) => return Some(Err(e)),
-            };
-            conn.query_params(sql, &params).map(|(_, rows)| {
-                Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
-            })
+            pg.query_rows_pooled(sql, &params)
+                .map(|rows| Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows)))))
         }),
         "pg_begin" => Some({
             let pg = match borrow_pg(args.first(), "pg_begin") {
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let mut conn = match pg.open_conn() {
-                Ok(c) => c,
-                Err(e) => return Some(Err(e)),
-            };
-            if let Err(e) = conn.simple_exec("BEGIN") {
-                return Some(Err(e));
-            }
-            Ok(Value::Handle(NativeHandle::PgTx(PgTxHandle(Arc::new(
-                Mutex::new(PgTxInner {
-                    conn: Some(conn),
-                    finalized: false,
-                }),
-            )))))
+            pg.begin_tx()
+                .map(|tx| Value::Handle(NativeHandle::PgTx(tx)))
         }),
         "pg_tx_exec" => Some({
             if args.len() != 3 {
@@ -244,57 +172,38 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             }
             Ok(Value::Handle(NativeHandle::PgTx(tx)))
         }),
-        "pg_tx_query_json" => Some({
-            let tx_ref = match args.first() {
-                Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
-                _ => return Some(Err("pg_tx_query_json espera (borrow PgTx, String, List[String])".into())),
-            };
-            let sql = match args.get(1) {
-                Some(Value::String(s)) => s,
-                _ => return Some(Err("pg_tx_query_json: sql debe ser String".into())),
-            };
-            let params = match extract_string_list(args.get(2), "pg_tx_query_json") {
-                Ok(p) => p,
-                Err(e) => return Some(Err(e)),
-            };
-            let mut guard = tx_ref.0.lock().unwrap();
-            if guard.finalized {
-                return Some(Err("pg_tx_query_json: PgTx ya finalizada".into()));
-            }
-            let conn = match guard.conn.as_mut() {
-                Some(c) => c,
-                None => return Some(Err("PgTx sin conexión activa".into())),
-            };
-            conn.query_params(sql, &params)
-                .map(|(_, rows)| Value::String(JsonVal::Arr(rows).to_canonical_string()))
-        }),
-        "pg_tx_query_doc" => Some({
+        "pg_tx_query_json" | "pg_tx_query_doc" => Some({
             let tx_ref = match args.first() {
                 Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
                 _ => {
-                    return Some(Err(
-                        "pg_tx_query_doc espera (borrow PgTx, String, List[String])".into(),
-                    ))
+                    return Some(Err(format!(
+                        "{} espera (borrow PgTx, String, List[String])",
+                        func_name
+                    )))
                 }
             };
             let sql = match args.get(1) {
                 Some(Value::String(s)) => s,
-                _ => return Some(Err("pg_tx_query_doc: sql debe ser String".into())),
+                _ => return Some(Err(format!("{}: sql debe ser String", func_name))),
             };
-            let params = match extract_string_list(args.get(2), "pg_tx_query_doc") {
+            let params = match extract_string_list(args.get(2), func_name) {
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
             let mut guard = tx_ref.0.lock().unwrap();
             if guard.finalized {
-                return Some(Err("pg_tx_query_doc: PgTx ya finalizada".into()));
+                return Some(Err(format!("{}: PgTx ya finalizada", func_name)));
             }
             let conn = match guard.conn.as_mut() {
                 Some(c) => c,
                 None => return Some(Err("PgTx sin conexión activa".into())),
             };
             conn.query_params(sql, &params).map(|(_, rows)| {
-                Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                if func_name == "pg_tx_query_doc" {
+                    Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                } else {
+                    Value::String(JsonVal::Arr(rows).to_canonical_string())
+                }
             })
         }),
         "pg_commit" => Some({
@@ -314,7 +223,13 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Some(c) => c,
                 None => return Some(Err("PgTx sin conexión".into())),
             };
-            conn.simple_exec("COMMIT").map(|_| Value::Bool(true))
+            match conn.simple_exec("COMMIT") {
+                Ok(_) => {
+                    guard.return_to_pool(conn);
+                    Ok(Value::Bool(true))
+                }
+                Err(e) => Err(e),
+            }
         }),
         "pg_rollback" => Some({
             if args.len() != 1 {
@@ -328,7 +243,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             if !guard.finalized {
                 guard.finalized = true;
                 if let Some(mut conn) = guard.conn.take() {
-                    let _ = conn.simple_exec("ROLLBACK");
+                    if conn.simple_exec("ROLLBACK").is_ok() {
+                        guard.return_to_pool(conn);
+                    }
                 }
             }
             Ok(Value::Bool(true))

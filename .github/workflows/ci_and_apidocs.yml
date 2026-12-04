@@ -60,7 +60,7 @@ jobs:
           REQUIRE_DB_TESTS: "1"
           PG_ENDPOINT: "127.0.0.1:5432"
           MONGO_ENDPOINT: "127.0.0.1:27017"
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
       - name: Run PetShop CQRS End-to-End verification program
         env:
@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p target/pages
           cargo run --locked -- doc --out target/pages demo
-          cargo doc --no-deps --locked
+          cargo doc --workspace --no-deps --locked
           cp -r target/doc target/pages/rustdoc
           touch target/pages/.nojekyll
 

@@ -1,6 +1,6 @@
 use super::scram::ScramClient;
-use crate::stdlib::crypto::{bytes_to_hex, sha256_bytes};
-use crate::stdlib::json::JsonVal;
+use nokyma_json::JsonVal;
+use nokyma_sec::{bytes_to_hex, sha256_bytes};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -25,7 +25,6 @@ impl PgConn {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
 
-        // StartupMessage (Protocol v3.0 = 196608)
         let mut startup_body = Vec::new();
         startup_body.extend_from_slice(&196608i32.to_be_bytes());
         push_cstring(&mut startup_body, "user");
@@ -59,15 +58,13 @@ impl PgConn {
                     }
                     let auth_code = i32::from_be_bytes(payload[0..4].try_into().unwrap());
                     match auth_code {
-                        0 => {} // AuthenticationOk
+                        0 => {}
                         3 => {
-                            // CleartextPassword
                             let mut body = Vec::with_capacity(password.len() + 1);
                             push_cstring(&mut body, password);
                             self.send_tagged(b'p', &body)?;
                         }
                         10 => {
-                            // AuthenticationSASL (SCRAM-SHA-256)
                             let mechs = String::from_utf8_lossy(&payload[4..]);
                             if !mechs.contains("SCRAM-SHA-256") {
                                 return Err(format!(
@@ -85,7 +82,6 @@ impl PgConn {
                             scram_state = Some((scram, nonce));
                         }
                         11 => {
-                            // AuthenticationSASLContinue
                             let (scram, nonce) = scram_state
                                 .as_ref()
                                 .ok_or("PostgreSQL: SASLContinue inesperado")?;
@@ -97,7 +93,6 @@ impl PgConn {
                             self.send_tagged(b'p', client_final.as_bytes())?;
                         }
                         12 => {
-                            // AuthenticationSASLFinal
                             let server_final = std::str::from_utf8(&payload[4..])
                                 .map_err(|_| "PostgreSQL: SASLFinal UTF-8 inválido")?;
                             if let Some(exp) = &expected_server_sig {
@@ -119,7 +114,7 @@ impl PgConn {
                 }
                 b'Z' => return Ok(()),
                 b'E' => return Err(parse_pg_error(&payload)),
-                _ => {} // 'S' ParameterStatus, 'K' BackendKeyData, 'N' NoticeResponse
+                _ => {}
             }
         }
     }
@@ -135,12 +130,8 @@ impl PgConn {
         loop {
             let (tag, payload) = self.read_message()?;
             match tag {
-                b'C' => {
-                    affected = parse_command_tag_count(&payload);
-                }
-                b'E' => {
-                    err_opt = Some(parse_pg_error(&payload));
-                }
+                b'C' => affected = parse_command_tag_count(&payload),
+                b'E' => err_opt = Some(parse_pg_error(&payload)),
                 b'Z' => break,
                 _ => {}
             }
@@ -152,42 +143,35 @@ impl PgConn {
         }
     }
 
-    /// Ejecuta una consulta parametrizada (`$1, $2, ...`) mediante Extended Query Protocol,
-    /// separando código SQL de datos para impedir cualquier inyección SQL.
     pub fn query_params(
         &mut self,
         sql: &str,
         params: &[String],
     ) -> Result<(u64, Vec<JsonVal>), String> {
-        // 1. Parse ('P')
         let mut p_body = Vec::new();
-        push_cstring(&mut p_body, ""); // unnamed statement
+        push_cstring(&mut p_body, "");
         push_cstring(&mut p_body, sql);
-        p_body.extend_from_slice(&0i16.to_be_bytes()); // 0 pre-specified type OIDs
+        p_body.extend_from_slice(&0i16.to_be_bytes());
 
-        // 2. Bind ('B')
         let mut b_body = Vec::new();
-        push_cstring(&mut b_body, ""); // unnamed portal
-        push_cstring(&mut b_body, ""); // unnamed statement
-        b_body.extend_from_slice(&0i16.to_be_bytes()); // text format for all params
+        push_cstring(&mut b_body, "");
+        push_cstring(&mut b_body, "");
+        b_body.extend_from_slice(&0i16.to_be_bytes());
         b_body.extend_from_slice(&(params.len() as i16).to_be_bytes());
         for param in params {
             let bytes = param.as_bytes();
             b_body.extend_from_slice(&(bytes.len() as i32).to_be_bytes());
             b_body.extend_from_slice(bytes);
         }
-        b_body.extend_from_slice(&0i16.to_be_bytes()); // text format for all result columns
+        b_body.extend_from_slice(&0i16.to_be_bytes());
 
-        // 3. Describe ('D') portal ""
         let mut d_body = vec![b'P'];
         push_cstring(&mut d_body, "");
 
-        // 4. Execute ('E') portal "", max_rows = 0 (all)
         let mut e_body = Vec::new();
         push_cstring(&mut e_body, "");
         e_body.extend_from_slice(&0i32.to_be_bytes());
 
-        // Pipelined flush en un único paquete TCP para mínima latencia
         let mut batch = Vec::new();
         append_framed(&mut batch, b'P', &p_body);
         append_framed(&mut batch, b'B', &b_body);
@@ -208,20 +192,14 @@ impl PgConn {
         loop {
             let (tag, payload) = self.read_message()?;
             match tag {
-                b'T' => {
-                    col_names = parse_row_description(&payload);
-                }
+                b'T' => col_names = parse_row_description(&payload),
                 b'D' => {
                     if let Some(row_obj) = parse_data_row(&payload, &col_names) {
                         rows.push(JsonVal::Obj(row_obj));
                     }
                 }
-                b'C' => {
-                    affected = parse_command_tag_count(&payload);
-                }
-                b'E' => {
-                    err_opt = Some(parse_pg_error(&payload));
-                }
+                b'C' => affected = parse_command_tag_count(&payload),
+                b'E' => err_opt = Some(parse_pg_error(&payload)),
                 b'Z' => break,
                 _ => {}
             }
@@ -376,7 +354,6 @@ fn parse_data_row(payload: &[u8], cols: &[(String, i32)]) -> Option<BTreeMap<Str
             }
             let raw = String::from_utf8_lossy(&payload[pos..pos + ulen]).to_string();
             pos += ulen;
-            // Convertir tipos nativos de PostgreSQL (BOOL=16, INT2/4/8=21/23/20, FLOAT4/8/NUMERIC=700/701/1700)
             let jval = match oid {
                 16 => JsonVal::Bool(raw == "t" || raw == "true"),
                 20 | 21 | 23 | 700 | 701 | 1700 => raw
